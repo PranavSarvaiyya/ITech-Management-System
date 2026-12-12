@@ -1,0 +1,183 @@
+const mongoose = require('mongoose');
+const Course = require('../models/Course');
+
+/**
+ * Validate MongoDB ObjectId and return false if invalid.
+ */
+function isValidObjectId(id) {
+  return mongoose.Types.ObjectId.isValid(id);
+}
+
+/**
+ * POST /api/courses
+ * Create a new course inside the authenticated Super Admin's organization.
+ */
+async function createCourse(req, res, next) {
+  try {
+    const { title, description, duration } = req.body;
+
+    const course = await Course.create({
+      organizationId: req.user.organizationId,
+      title,
+      description,
+      duration,
+      createdBy: req.user.userId,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Course created successfully',
+      data: { course },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * GET /api/courses
+ * List courses belonging to the authenticated Super Admin's organization.
+ */
+async function listCourses(req, res, next) {
+  try {
+    const filter = { organizationId: req.user.organizationId };
+
+    if (req.query.isActive === 'true') {
+      filter.isActive = true;
+    } else if (req.query.isActive === 'false') {
+      filter.isActive = false;
+    }
+
+    if (req.query.search && req.query.search.trim()) {
+      const escaped = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.title = { $regex: escaped, $options: 'i' };
+    }
+
+    const courses = await Course.find(filter).sort({ createdAt: -1 }).lean();
+
+    return res.status(200).json({
+      success: true,
+      count: courses.length,
+      data: { courses },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * GET /api/courses/:id
+ * Fetch a single course scoped to the authenticated organization.
+ */
+async function getCourseById(req, res, next) {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid course ID',
+      });
+    }
+
+    const course = await Course.findOne({
+      _id: id,
+      organizationId: req.user.organizationId,
+    }).lean();
+
+    if (!course) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { course },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * PATCH /api/courses/:id
+ * Update course details within the authenticated organization.
+ */
+async function updateCourse(req, res, next) {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid course ID',
+      });
+    }
+
+    const course = await Course.findOneAndUpdate(
+      { _id: id, organizationId: req.user.organizationId },
+      { $set: req.body },
+      { new: true, runValidators: true }
+    ).lean();
+
+    if (!course) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Course updated successfully',
+      data: { course },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * PATCH /api/courses/:id/status
+ * Activate or archive/deactivate a course without deleting historical records.
+ */
+async function updateCourseStatus(req, res, next) {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid course ID',
+      });
+    }
+
+    const course = await Course.findOneAndUpdate(
+      { _id: id, organizationId: req.user.organizationId },
+      { $set: { isActive: req.body.isActive } },
+      { new: true }
+    ).lean();
+
+    if (!course) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Course ${course.isActive ? 'activated' : 'archived'} successfully`,
+      data: { course },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = {
+  createCourse,
+  listCourses,
+  getCourseById,
+  updateCourse,
+  updateCourseStatus,
+};

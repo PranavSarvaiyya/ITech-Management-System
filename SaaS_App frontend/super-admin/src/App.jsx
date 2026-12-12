@@ -1,0 +1,50 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
+import ProtectedRoute from './components/ProtectedRoute';
+import DashboardLayout from './components/DashboardLayout';
+import LoginPage from './pages/LoginPage';
+import RegisterOrgPage from './pages/RegisterOrgPage';
+import OverviewPage from './pages/OverviewPage';
+import CoursesPage from './pages/CoursesPage';
+import StaffPage from './pages/StaffPage';
+import StudentsPage from './pages/StudentsPage';
+import AssignmentsPage from './pages/AssignmentsPage';
+import LeavesPage from './pages/LeavesPage';
+import LocationSettingsPage from './pages/LocationSettingsPage';
+import AdminsPage from './pages/AdminsPage';
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterOrgPage />} />
+
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<OverviewPage />} />
+              <Route path="courses" element={<CoursesPage />} />
+              <Route path="staff" element={<StaffPage />} />
+              <Route path="students" element={<StudentsPage />} />
+              <Route path="assignments" element={<AssignmentsPage />} />
+              <Route path="leaves" element={<LeavesPage />} />
+              <Route path="location" element={<LocationSettingsPage />} />
+              <Route path="admins" element={<AdminsPage />} />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  );
+}
