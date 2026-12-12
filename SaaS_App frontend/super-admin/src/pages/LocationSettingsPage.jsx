@@ -4,8 +4,8 @@ import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 
 export default function LocationSettingsPage() {
-  const [latitude, setLatitude] = useState('20.0012406');
-  const [longitude, setLongitude] = useState('73.7618224');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [allowedRadiusMeters, setAllowedRadiusMeters] = useState('100');
   const [enforceGeofence, setEnforceGeofence] = useState(true);
 
