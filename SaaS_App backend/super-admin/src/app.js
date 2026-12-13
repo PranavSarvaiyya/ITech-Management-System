@@ -10,6 +10,10 @@ const assignmentRoutes = require('./routes/assignment.routes');
 const leaveRoutes = require('./routes/leave.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
 const organizationRoutes = require('./routes/organization.routes');
+const syllabusRoutes = require('./routes/syllabus.routes');
+const topicAssignmentRoutes = require('./routes/topicAssignment.routes');
+const topicProgressRoutes = require('./routes/topicProgress.routes');
+const activityLogRoutes = require('./routes/activityLog.routes');
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware');
 
 const app = express();
@@ -58,6 +62,10 @@ app.use('/api/assignments', assignmentRoutes);
 app.use('/api/leaves', leaveRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/organization', organizationRoutes);
+app.use('/api/syllabus', syllabusRoutes);
+app.use('/api/topic-assignments', topicAssignmentRoutes);
+app.use('/api/topic-progress', topicProgressRoutes);
+app.use('/api/activity-logs', activityLogRoutes);
 
 // Error handling
 app.use(notFoundHandler);

@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const StaffProfile = require('../models/StaffProfile');
+const { logActivity } = require('../utils/activityLogger');
 
 function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
@@ -63,6 +64,15 @@ async function createStaff(req, res, next) {
       specialization,
       isActive: true,
       createdBy: req.user.userId,
+    });
+
+    await logActivity({
+      req,
+      actionType: 'CREATE',
+      module: 'Staff',
+      entityId: profile._id,
+      description: `Created staff member "${createdUser.name}" (${createdUser.email})`,
+      afterData: { name: createdUser.name, email: createdUser.email, specialization },
     });
 
     return res.status(201).json({
@@ -201,6 +211,15 @@ async function updateStaff(req, res, next) {
       .populate('userId', 'name email role isActive')
       .lean();
 
+    await logActivity({
+      req,
+      actionType: 'UPDATE',
+      module: 'Staff',
+      entityId: profile._id,
+      description: `Updated staff member "${updated.userId?.name || ''}"`,
+      afterData: { name: updated.userId?.name, phone: updated.phone, specialization: updated.specialization },
+    });
+
     return res.status(200).json({
       success: true,
       message: 'Staff member updated successfully',
@@ -248,6 +267,16 @@ async function updateStaffStatus(req, res, next) {
     const updated = await StaffProfile.findById(profile._id)
       .populate('userId', 'name email role isActive')
       .lean();
+
+    await logActivity({
+      req,
+      actionType: 'STATUS_CHANGE',
+      module: 'Staff',
+      entityId: profile._id,
+      description: `${isActive ? 'Activated' : 'Deactivated'} staff member "${updated.userId?.name || ''}"`,
+      beforeData: { isActive: !isActive },
+      afterData: { isActive },
+    });
 
     return res.status(200).json({
       success: true,

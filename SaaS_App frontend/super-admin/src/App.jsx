@@ -13,6 +13,8 @@ import AssignmentsPage from './pages/AssignmentsPage';
 import LeavesPage from './pages/LeavesPage';
 import LocationSettingsPage from './pages/LocationSettingsPage';
 import AdminsPage from './pages/AdminsPage';
+import SubCoursesPage from './pages/SubCoursesPage';
+import ActivityLogsPage from './pages/ActivityLogsPage';
 
 export default function App() {
   return (
@@ -33,10 +35,12 @@ export default function App() {
             >
               <Route index element={<OverviewPage />} />
               <Route path="courses" element={<CoursesPage />} />
+              <Route path="syllabus" element={<SubCoursesPage />} />
               <Route path="staff" element={<StaffPage />} />
               <Route path="students" element={<StudentsPage />} />
               <Route path="assignments" element={<AssignmentsPage />} />
               <Route path="leaves" element={<LeavesPage />} />
+              <Route path="activity-logs" element={<ActivityLogsPage />} />
               <Route path="location" element={<LocationSettingsPage />} />
               <Route path="admins" element={<AdminsPage />} />
             </Route>

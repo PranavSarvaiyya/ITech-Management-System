@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Pencil, UserX, UserCheck, GraduationCap } from 'lucide-react';
+import { Plus, Search, Pencil, UserX, UserCheck, GraduationCap, CheckSquare } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+import TopicProgressModal from '../components/TopicProgressModal';
 
 const emptyForm = { name: '', email: '', password: '', phone: '', courseIds: [], staffIds: [] };
 
@@ -26,6 +27,7 @@ export default function StudentsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
+  const [progressStudent, setProgressStudent] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [submitting, setSubmitting] = useState(false);
 
@@ -323,6 +325,15 @@ export default function StudentsPage() {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setProgressStudent(student)}
+                          title="Topic Progress"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
+                        >
+                          <CheckSquare className="h-3.5 w-3.5" />
+                          Progress
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditModal(student)}
                           title="Edit student"
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
@@ -499,6 +510,8 @@ export default function StudentsPage() {
           </div>
         </form>
       </Modal>
+
+      <TopicProgressModal student={progressStudent} onClose={() => setProgressStudent(null)} />
     </div>
   );
 }

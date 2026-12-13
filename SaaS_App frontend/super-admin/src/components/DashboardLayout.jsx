@@ -3,10 +3,12 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   BookOpen,
+  Layers,
   Users,
   GraduationCap,
   GitBranch,
   CalendarClock,
+  Activity,
   ShieldCheck,
   MapPin,
   Menu,
@@ -21,10 +23,12 @@ import { useAuth } from '../context/AuthContext';
 const navItems = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/courses', label: 'Courses', icon: BookOpen },
+  { to: '/syllabus', label: 'Sub Courses / Topics', icon: Layers },
   { to: '/staff', label: 'Staff', icon: Users },
   { to: '/students', label: 'Students', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: GitBranch },
   { to: '/leaves', label: 'Leaves', icon: CalendarClock },
+  { to: '/activity-logs', label: 'Activity Logs', icon: Activity },
   { to: '/location', label: 'Location', icon: MapPin },
   { to: '/admins', label: 'Co-Admins', icon: ShieldCheck },
 ];

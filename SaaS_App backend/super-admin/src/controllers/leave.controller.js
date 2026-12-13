@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const LeaveRequest = require('../models/LeaveRequest');
+const { logActivity } = require('../utils/activityLogger');
 const { LEAVE_STATUSES } = require('../models/LeaveRequest');
 
 function isValidObjectId(id) {
@@ -94,6 +95,15 @@ async function getLeaveById(req, res, next) {
       });
     }
 
+    await logActivity({
+      req,
+      actionType: 'DECISION',
+      module: 'LeaveRequest',
+      entityId: leave._id,
+      description: `Marked leave request as ${status} for ${leave.userId?.name || 'applicant'}`,
+      afterData: { status, reviewNote: reviewNote || '' },
+    });
+
     return res.status(200).json({
       success: true,
       data: { leave },
@@ -140,6 +150,15 @@ async function decideLeave(req, res, next) {
         message: 'Leave request not found',
       });
     }
+
+    await logActivity({
+      req,
+      actionType: 'DECISION',
+      module: 'LeaveRequest',
+      entityId: leave._id,
+      description: `Marked leave request as ${status} for ${leave.userId?.name || 'applicant'}`,
+      afterData: { status, reviewNote: reviewNote || '' },
+    });
 
     return res.status(200).json({
       success: true,

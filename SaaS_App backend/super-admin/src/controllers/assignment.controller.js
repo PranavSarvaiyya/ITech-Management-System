@@ -3,6 +3,7 @@ const StaffProfile = require('../models/StaffProfile');
 const StudentProfile = require('../models/StudentProfile');
 const Course = require('../models/Course');
 const StaffStudentAssignment = require('../models/StaffStudentAssignment');
+const { logActivity } = require('../utils/activityLogger');
 
 function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
@@ -105,6 +106,15 @@ async function createAssignment(req, res, next) {
       .populate(assignmentPopulate)
       .lean();
 
+    await logActivity({
+      req,
+      actionType: 'ASSIGN',
+      module: 'Assignment',
+      entityId: assignment._id,
+      description: `Assigned student "${populated.studentId?.userId?.name || ''}" to staff "${populated.staffId?.userId?.name || ''}"`,
+      afterData: { staffId, studentId, courseId: courseId || null },
+    });
+
     return res.status(201).json({
       success: true,
       message: 'Student assigned to staff successfully',
@@ -194,6 +204,15 @@ async function bulkCreateAssignments(req, res, next) {
         .lean();
     }
 
+    await logActivity({
+      req,
+      actionType: 'BULK_ASSIGN',
+      module: 'Assignment',
+      entityId: staffId,
+      description: `Bulk assigned ${created.length} student(s) to staff`,
+      afterData: { staffId, createdCount: created.length, skippedCount: alreadyAssignedSet.size },
+    });
+
     return res.status(201).json({
       success: true,
       message: `${created.length} student(s) assigned, ${alreadyAssignedSet.size} skipped (already assigned)`,
@@ -277,6 +296,16 @@ async function getAssignmentById(req, res, next) {
       });
     }
 
+    await logActivity({
+      req,
+      actionType: 'STATUS_CHANGE',
+      module: 'Assignment',
+      entityId: assignment._id,
+      description: `${isActive ? 'Activated' : 'Unassigned'} staff-student assignment`,
+      beforeData: { isActive: !isActive },
+      afterData: { isActive },
+    });
+
     return res.status(200).json({
       success: true,
       data: { assignment },
@@ -321,6 +350,16 @@ async function updateAssignmentStatus(req, res, next) {
         message: 'Assignment not found',
       });
     }
+
+    await logActivity({
+      req,
+      actionType: 'STATUS_CHANGE',
+      module: 'Assignment',
+      entityId: assignment._id,
+      description: `${isActive ? 'Activated' : 'Unassigned'} staff-student assignment`,
+      beforeData: { isActive: !isActive },
+      afterData: { isActive },
+    });
 
     return res.status(200).json({
       success: true,

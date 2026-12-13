@@ -3,6 +3,7 @@ import { Plus, Search, GitBranch, UserMinus, RotateCcw } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+import TopicAssignmentsPanel from '../components/TopicAssignmentsPanel';
 
 export default function AssignmentsPage() {
   const [assignments, setAssignments] = useState([]);
@@ -12,6 +13,7 @@ export default function AssignmentsPage() {
   const [loading, setLoading] = useState(true);
 
   const [statusTab, setStatusTab] = useState('all');
+  const [viewMode, setViewMode] = useState('course');
   const [staffFilter, setStaffFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -137,18 +139,49 @@ export default function AssignmentsPage() {
           </div>
         </div>
 
+        {viewMode === 'course' && (
+          <button
+            type="button"
+            onClick={openAssignModal}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
+          >
+            <Plus className="h-4 w-4" />
+            Assign students
+          </button>
+        )}
+      </div>
+
+      {/* Mode Switcher */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
         <button
           type="button"
-          onClick={openAssignModal}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
+          onClick={() => setViewMode('course')}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            viewMode === 'course'
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
         >
-          <Plus className="h-4 w-4" />
-          Assign students
+          Course / General Assignments
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('topic')}
+          className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+            viewMode === 'topic'
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Topic-wise Assignments
         </button>
       </div>
 
-      {/* Table Card */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
+      {viewMode === 'topic' ? (
+        <TopicAssignmentsPanel students={students} staffList={staffList} />
+      ) : (
+        /* Table Card */
+        <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 pt-3">
           <div className="flex items-center gap-5">
             {[
@@ -289,6 +322,7 @@ export default function AssignmentsPage() {
           </table>
         </div>
       </div>
+      )}
 
       {/* Bulk Assign Modal */}
       <Modal

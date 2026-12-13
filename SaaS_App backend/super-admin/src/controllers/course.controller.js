@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Course = require('../models/Course');
+const { logActivity } = require('../utils/activityLogger');
 
 /**
  * Validate MongoDB ObjectId and return false if invalid.
@@ -22,6 +23,15 @@ async function createCourse(req, res, next) {
       description,
       duration,
       createdBy: req.user.userId,
+    });
+
+    await logActivity({
+      req,
+      actionType: 'CREATE',
+      module: 'Course',
+      entityId: course._id,
+      description: `Created course "${course.title}"`,
+      afterData: { title: course.title, description: course.description, duration: course.duration },
     });
 
     return res.status(201).json({
@@ -114,18 +124,29 @@ async function updateCourse(req, res, next) {
       });
     }
 
+    const existing = await Course.findOne({ _id: id, organizationId: req.user.organizationId }).lean();
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found',
+      });
+    }
+
     const course = await Course.findOneAndUpdate(
       { _id: id, organizationId: req.user.organizationId },
       { $set: req.body },
       { new: true, runValidators: true }
     ).lean();
 
-    if (!course) {
-      return res.status(404).json({
-        success: false,
-        message: 'Course not found',
-      });
-    }
+    await logActivity({
+      req,
+      actionType: 'UPDATE',
+      module: 'Course',
+      entityId: course._id,
+      description: `Updated course "${course.title}"`,
+      beforeData: { title: existing.title, description: existing.description, duration: existing.duration },
+      afterData: { title: course.title, description: course.description, duration: course.duration },
+    });
 
     return res.status(200).json({
       success: true,
@@ -163,6 +184,16 @@ async function updateCourseStatus(req, res, next) {
         message: 'Course not found',
       });
     }
+
+    await logActivity({
+      req,
+      actionType: 'STATUS_CHANGE',
+      module: 'Course',
+      entityId: course._id,
+      description: `${course.isActive ? 'Activated' : 'Archived'} course "${course.title}"`,
+      beforeData: { isActive: !course.isActive },
+      afterData: { isActive: course.isActive },
+    });
 
     return res.status(200).json({
       success: true,

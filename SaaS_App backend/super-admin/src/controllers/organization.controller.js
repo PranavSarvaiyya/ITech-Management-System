@@ -1,4 +1,5 @@
 const Organization = require('../models/Organization');
+const { logActivity } = require('../utils/activityLogger');
 
 /**
  * GET /api/organization/location
@@ -16,6 +17,15 @@ async function getLocationSettings(req, res, next) {
         message: 'Organization not found',
       });
     }
+
+    await logActivity({
+      req,
+      actionType: 'UPDATE',
+      module: 'Organization',
+      entityId: org._id,
+      description: 'Updated institute geofence location settings',
+      afterData: org.location,
+    });
 
     return res.status(200).json({
       success: true,
@@ -66,6 +76,15 @@ async function updateLocationSettings(req, res, next) {
         message: 'Organization not found',
       });
     }
+
+    await logActivity({
+      req,
+      actionType: 'UPDATE',
+      module: 'Organization',
+      entityId: org._id,
+      description: 'Updated institute geofence location settings',
+      afterData: org.location,
+    });
 
     return res.status(200).json({
       success: true,

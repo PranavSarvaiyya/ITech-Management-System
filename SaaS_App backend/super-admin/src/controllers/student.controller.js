@@ -5,6 +5,7 @@ const Course = require('../models/Course');
 const StaffProfile = require('../models/StaffProfile');
 const StudentProfile = require('../models/StudentProfile');
 const StaffStudentAssignment = require('../models/StaffStudentAssignment');
+const { logActivity } = require('../utils/activityLogger');
 
 function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
@@ -226,6 +227,15 @@ async function createStudent(req, res, next) {
       getAssignedStaffMap([profile._id], req.user.organizationId),
     ]);
 
+    await logActivity({
+      req,
+      actionType: 'CREATE',
+      module: 'Student',
+      entityId: profile._id,
+      description: `Created student "${createdUser.name}" (${createdUser.email})`,
+      afterData: { name: createdUser.name, email: createdUser.email, courseIds: courseCheck.uniqueIds },
+    });
+
     return res.status(201).json({
       success: true,
       message: 'Student created successfully',
@@ -418,6 +428,15 @@ async function updateStudent(req, res, next) {
       getAssignedStaffMap([profile._id], req.user.organizationId),
     ]);
 
+    await logActivity({
+      req,
+      actionType: 'UPDATE',
+      module: 'Student',
+      entityId: profile._id,
+      description: `Updated student "${updated.userId?.name || ''}"`,
+      afterData: { name: updated.userId?.name, phone: updated.phone, courseCount: (updated.courseIds || []).length },
+    });
+
     return res.status(200).json({
       success: true,
       message: 'Student updated successfully',
@@ -466,6 +485,16 @@ async function updateStudentStatus(req, res, next) {
       .populate('userId', 'name email role isActive')
       .populate('courseIds', 'title duration isActive')
       .lean();
+
+    await logActivity({
+      req,
+      actionType: 'STATUS_CHANGE',
+      module: 'Student',
+      entityId: profile._id,
+      description: `${isActive ? 'Activated' : 'Deactivated'} student "${updated.userId?.name || ''}"`,
+      beforeData: { isActive: !isActive },
+      afterData: { isActive },
+    });
 
     return res.status(200).json({
       success: true,

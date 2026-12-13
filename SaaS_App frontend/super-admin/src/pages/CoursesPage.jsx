@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Pencil, Archive, RotateCcw, BookOpen } from 'lucide-react';
+import { Plus, Search, Pencil, Archive, RotateCcw, BookOpen, Wrench } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+import CourseExtrasModal from '../components/CourseExtrasModal';
 
 const emptyForm = { title: '', description: '', duration: '' };
 
@@ -14,6 +15,7 @@ export default function CoursesPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
+  const [extrasCourse, setExtrasCourse] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [submitting, setSubmitting] = useState(false);
 
@@ -215,6 +217,15 @@ export default function CoursesPage() {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => setExtrasCourse(course)}
+                          title="Manage Tools & Notes"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
+                        >
+                          <Wrench className="h-3.5 w-3.5" />
+                          Tools & Notes
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditModal(course)}
                           title="Edit course"
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
@@ -309,6 +320,8 @@ export default function CoursesPage() {
           </div>
         </form>
       </Modal>
+
+      <CourseExtrasModal course={extrasCourse} onClose={() => setExtrasCourse(null)} />
     </div>
   );
 }
