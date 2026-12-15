@@ -5,6 +5,9 @@ const StudentProfile = require('../models/StudentProfile');
 const StaffStudentAssignment = require('../models/StaffStudentAssignment');
 const LeaveRequest = require('../models/LeaveRequest');
 const Attendance = require('../models/Attendance');
+const Topic = require('../models/Topic');
+const TopicStaffAssignment = require('../models/TopicStaffAssignment');
+const StudentTopicProgress = require('../models/StudentTopicProgress');
 
 /**
  * Return today's date string in YYYY-MM-DD (UTC).
@@ -192,7 +195,291 @@ async function getDailyAttendance(req, res, next) {
   }
 }
 
+/**
+ * GET /api/analytics/student-report?studentId=...
+ * Generate student analysis report data (summary + topic-wise progress breakdown).
+ */
+async function getStudentReport(req, res, next) {
+  try {
+    const organizationId = req.user.organizationId;
+    const { studentId } = req.query;
+
+    const studentFilter = { organizationId };
+    if (studentId) {
+      if (!mongoose.Types.ObjectId.isValid(studentId)) {
+        return res.status(400).json({ success: false, message: 'Invalid studentId' });
+      }
+      studentFilter._id = studentId;
+    }
+
+    const students = await StudentProfile.find(studentFilter)
+      .populate('userId', 'name email')
+      .populate('courseIds', 'title')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (studentId && students.length === 0) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    const studentIds = students.map((s) => s._id);
+    const allCourseIds = [
+      ...new Set(students.flatMap((s) => (s.courseIds || []).map((c) => String(c._id)))),
+    ];
+
+    const [topics, progressDocs, topicAssignments, generalAssignments, leaves] = await Promise.all([
+      Topic.find({ organizationId, courseId: { $in: allCourseIds }, isActive: true })
+        .sort({ displayOrder: 1 })
+        .lean(),
+      StudentTopicProgress.find({ organizationId, studentId: { $in: studentIds } })
+        .populate('updatedBy', 'name')
+        .lean(),
+      TopicStaffAssignment.find({ organizationId, studentId: { $in: studentIds }, isActive: true })
+        .populate({ path: 'staffId', populate: { path: 'userId', select: 'name' } })
+        .lean(),
+      StaffStudentAssignment.find({ organizationId, studentId: { $in: studentIds }, isActive: true })
+        .populate({ path: 'staffId', populate: { path: 'userId', select: 'name' } })
+        .lean(),
+      LeaveRequest.find({
+        organizationId,
+        userId: { $in: students.map((s) => s.userId?._id).filter(Boolean) },
+      }).lean(),
+    ]);
+
+    const topicsByCourse = new Map();
+    for (const t of topics) {
+      const cKey = String(t.courseId);
+      if (!topicsByCourse.has(cKey)) topicsByCourse.set(cKey, []);
+      topicsByCourse.get(cKey).push(t);
+    }
+
+    const progressMap = new Map();
+    for (const p of progressDocs) {
+      progressMap.set(`${p.studentId}:${p.courseId}:${p.topicId}`, p);
+    }
+
+    const topicStaffMap = new Map();
+    for (const a of topicAssignments) {
+      const key = `${a.studentId}:${a.courseId}:${a.topicId}`;
+      if (!topicStaffMap.has(key)) topicStaffMap.set(key, []);
+      const name = a.staffId?.userId?.name;
+      if (name && !topicStaffMap.get(key).includes(name)) {
+        topicStaffMap.get(key).push(name);
+      }
+    }
+
+    const generalStaffMap = new Map();
+    for (const a of generalAssignments) {
+      const key = String(a.studentId);
+      if (!generalStaffMap.has(key)) generalStaffMap.set(key, []);
+      const name = a.staffId?.userId?.name;
+      if (name && !generalStaffMap.get(key).includes(name)) {
+        generalStaffMap.get(key).push(name);
+      }
+    }
+
+    const leavesByUser = new Map();
+    for (const l of leaves) {
+      const key = String(l.userId);
+      if (!leavesByUser.has(key)) leavesByUser.set(key, { total: 0, approved: 0, pending: 0 });
+      const stats = leavesByUser.get(key);
+      stats.total += 1;
+      if (l.status === 'approved') stats.approved += 1;
+      if (l.status === 'pending') stats.pending += 1;
+    }
+
+    const report = students.map((st) => {
+      const enrolled = st.courseIds || [];
+      const topicDetails = [];
+      let completedTopics = 0;
+      let inProgressTopics = 0;
+
+      for (const course of enrolled) {
+        const courseTopics = topicsByCourse.get(String(course._id)) || [];
+        for (const topic of courseTopics) {
+          const prog = progressMap.get(`${st._id}:${course._id}:${topic._id}`);
+          const status = prog?.status || 'not_started';
+          if (status === 'completed') completedTopics += 1;
+          else if (status === 'in_progress') inProgressTopics += 1;
+
+          topicDetails.push({
+            courseTitle: course.title,
+            topicName: topic.name,
+            assignedTrainers:
+              (topicStaffMap.get(`${st._id}:${course._id}:${topic._id}`) || []).join(', ') || '-',
+            status,
+            completedAt: prog?.completedAt || null,
+            updatedBy: prog?.updatedBy?.name || '-',
+            remarks: prog?.remarks || '',
+          });
+        }
+      }
+
+      const totalTopics = topicDetails.length;
+      const completionPercent =
+        totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
+      const leaveStats = leavesByUser.get(String(st.userId?._id)) || {
+        total: 0,
+        approved: 0,
+        pending: 0,
+      };
+
+      return {
+        studentId: st._id,
+        name: st.userId?.name || '',
+        email: st.userId?.email || '',
+        phone: st.phone || '',
+        status: st.isActive ? 'Active' : 'Inactive',
+        createdAt: st.createdAt,
+        enrolledCourses: enrolled.map((c) => c.title).join(', ') || '-',
+        assignedStaff: (generalStaffMap.get(String(st._id)) || []).join(', ') || '-',
+        totalTopics,
+        completedTopics,
+        inProgressTopics,
+        notStartedTopics: Math.max(0, totalTopics - completedTopics - inProgressTopics),
+        completionPercent,
+        leaveTotal: leaveStats.total,
+        leaveApproved: leaveStats.approved,
+        topicDetails,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      count: report.length,
+      data: { report },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * GET /api/analytics/staff-report?staffId=...
+ * Generate staff progress & performance analysis report (topic assignments + student topic progress + attendance/leaves).
+ */
+async function getStaffReport(req, res, next) {
+  try {
+    const organizationId = req.user.organizationId;
+    const { staffId } = req.query;
+
+    const staffFilter = { organizationId };
+    if (staffId) {
+      if (!mongoose.Types.ObjectId.isValid(staffId)) {
+        return res.status(400).json({ success: false, message: 'Invalid staffId' });
+      }
+      staffFilter._id = staffId;
+    }
+
+    const staffList = await StaffProfile.find(staffFilter)
+      .populate('userId', 'name email')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (staffId && staffList.length === 0) {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
+    }
+
+    const staffIds = staffList.map((s) => s._id);
+    const staffUserIds = staffList.map((s) => s.userId?._id).filter(Boolean);
+
+    const [topicAssignments, generalAssignments, attendanceDocs, leaves] = await Promise.all([
+      TopicStaffAssignment.find({ organizationId, staffId: { $in: staffIds }, isActive: true })
+        .populate({ path: 'studentId', populate: { path: 'userId', select: 'name email' } })
+        .populate('courseId', 'title')
+        .populate('topicId', 'name')
+        .lean(),
+      StaffStudentAssignment.find({ organizationId, staffId: { $in: staffIds }, isActive: true })
+        .select('staffId studentId')
+        .lean(),
+      Attendance.find({ organizationId, staffProfileId: { $in: staffIds } }).lean(),
+      LeaveRequest.find({ organizationId, userId: { $in: staffUserIds } }).lean(),
+    ]);
+
+    const studentIds = [...new Set(topicAssignments.map((a) => String(a.studentId?._id)).filter(Boolean))];
+    const progressDocs =
+      studentIds.length > 0
+        ? await StudentTopicProgress.find({ organizationId, studentId: { $in: studentIds } }).lean()
+        : [];
+
+    const progressMap = new Map();
+    for (const p of progressDocs) {
+      progressMap.set(`${p.studentId}:${p.courseId}:${p.topicId}`, p);
+    }
+
+    const report = staffList.map((st) => {
+      const sTopicAssigns = topicAssignments.filter((a) => String(a.staffId) === String(st._id));
+      const sGeneralAssigns = generalAssignments.filter((a) => String(a.staffId) === String(st._id));
+      const uniqueStudents = new Set([
+        ...sGeneralAssigns.map((a) => String(a.studentId)),
+        ...sTopicAssigns.map((a) => String(a.studentId?._id)).filter(Boolean),
+      ]);
+
+      let completedTopics = 0;
+      let inProgressTopics = 0;
+
+      const topicDetails = sTopicAssigns.map((a) => {
+        const prog = progressMap.get(`${a.studentId?._id}:${a.courseId?._id}:${a.topicId?._id}`);
+        const status = prog?.status || 'not_started';
+        if (status === 'completed') completedTopics += 1;
+        else if (status === 'in_progress') inProgressTopics += 1;
+
+        return {
+          studentName: a.studentId?.userId?.name || '-',
+          courseTitle: a.courseId?.title || '-',
+          topicName: a.topicId?.name || '-',
+          status,
+          completedAt: prog?.completedAt || null,
+          remarks: prog?.remarks || '',
+        };
+      });
+
+      const totalAssignedTopics = topicDetails.length;
+      const completionPercent =
+        totalAssignedTopics > 0 ? Math.round((completedTopics / totalAssignedTopics) * 100) : 0;
+
+      const sAttendance = attendanceDocs.filter((a) => String(a.staffProfileId) === String(st._id));
+      const totalNetWorkMinutes = sAttendance.reduce(
+        (sum, rec) => sum + computeAttendanceDurations(rec).netWorkMinutes,
+        0
+      );
+
+      const sLeaves = leaves.filter((l) => String(l.userId) === String(st.userId?._id));
+      const approvedLeaves = sLeaves.filter((l) => l.status === 'approved').length;
+
+      return {
+        staffId: st._id,
+        name: st.userId?.name || '',
+        email: st.userId?.email || '',
+        phone: st.phone || '',
+        specialization: st.specialization || '',
+        status: st.isActive ? 'Active' : 'Inactive',
+        assignedStudentsCount: uniqueStudents.size,
+        totalAssignedTopics,
+        completedTopics,
+        inProgressTopics,
+        completionPercent,
+        attendanceDays: sAttendance.length,
+        totalNetWorkMinutes,
+        leaveTotal: sLeaves.length,
+        leaveApproved: approvedLeaves,
+        topicDetails,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      count: report.length,
+      data: { report },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   getOverview,
   getDailyAttendance,
+  getStudentReport,
+  getStaffReport,
 };

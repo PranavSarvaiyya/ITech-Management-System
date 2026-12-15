@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Pencil, UserX, UserCheck, Users } from 'lucide-react';
+import { Plus, Search, Pencil, UserX, UserCheck, Users, Download } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+import { downloadCsv } from '../utils/exportCsv';
+import { downloadStaffReportPdf } from '../utils/exportPdf';
 
 const emptyForm = { name: '', email: '', password: '', phone: '', specialization: '' };
 
@@ -111,6 +113,53 @@ export default function StaffPage() {
     }
   }
 
+  async function handleDownloadReport(staff = null) {
+    try {
+      const params = staff ? { staffId: staff.id } : {};
+      const res = await apiClient.get('/analytics/staff-report', { params });
+      const report = res.data?.data?.report || [];
+
+      if (staff && report.length > 0) {
+        downloadStaffReportPdf(report[0]);
+      } else {
+        const headers = [
+          'Name',
+          'Email',
+          'Phone',
+          'Specialization',
+          'Status',
+          'Assigned Students',
+          'Total Assigned Topics',
+          'Completed Topics',
+          'In Progress Topics',
+          'Completion %',
+          'Attendance Days',
+          'Total Net Work (mins)',
+          'Approved Leaves / Total',
+        ];
+        const rows = report.map((r) => [
+          r.name,
+          r.email,
+          r.phone,
+          r.specialization,
+          r.status,
+          r.assignedStudentsCount,
+          r.totalAssignedTopics,
+          r.completedTopics,
+          r.inProgressTopics,
+          `${r.completionPercent}%`,
+          r.attendanceDays,
+          r.totalNetWorkMinutes,
+          `${r.leaveApproved} / ${r.leaveTotal}`,
+        ]);
+        downloadCsv('staff-progress-report.csv', headers, rows);
+      }
+      showToast('Staff progress report downloaded');
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to download staff report'), 'error');
+    }
+  }
+
   const activeCount = staffList.filter((s) => s.isActive).length;
 
   return (
@@ -129,14 +178,24 @@ export default function StaffPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
-        >
-          <Plus className="h-4 w-4" />
-          Add staff
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleDownloadReport(null)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            Download Report
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
+          >
+            <Plus className="h-4 w-4" />
+            Add staff
+          </button>
+        </div>
       </div>
 
       {/* Table Card */}
@@ -231,6 +290,14 @@ export default function StaffPage() {
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadReport(staff)}
+                          title="Download Staff Progress PDF"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-emerald-700"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => openEditModal(staff)}

@@ -15,6 +15,7 @@ import LocationSettingsPage from './pages/LocationSettingsPage';
 import AdminsPage from './pages/AdminsPage';
 import SubCoursesPage from './pages/SubCoursesPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
+import PaymentPage from './pages/PaymentPage';
 
 export default function App() {
   return (
@@ -43,6 +44,7 @@ export default function App() {
               <Route path="activity-logs" element={<ActivityLogsPage />} />
               <Route path="location" element={<LocationSettingsPage />} />
               <Route path="admins" element={<AdminsPage />} />
+              <Route path="payment" element={<PaymentPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

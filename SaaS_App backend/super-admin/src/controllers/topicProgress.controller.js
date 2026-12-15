@@ -1,6 +1,7 @@
 const StudentProfile = require('../models/StudentProfile');
 const Course = require('../models/Course');
 const Topic = require('../models/Topic');
+const Chapter = require('../models/Chapter');
 const StudentTopicProgress = require('../models/StudentTopicProgress');
 const { logActivity } = require('../utils/activityLogger');
 
@@ -83,6 +84,31 @@ async function listStudentTopicProgress(req, res, next) {
 
     results.sort((a, b) => (a.topicId?.displayOrder ?? 0) - (b.topicId?.displayOrder ?? 0));
 
+    const chapters = await Chapter.find({
+      organizationId,
+      courseId: { $in: targetCourseIds },
+      isActive: true,
+    })
+      .select('topicId name')
+      .sort({ displayOrder: 1 })
+      .lean();
+
+    const chaptersByTopic = new Map();
+    for (const ch of chapters) {
+      const key = String(ch.topicId);
+      if (!chaptersByTopic.has(key)) chaptersByTopic.set(key, []);
+      chaptersByTopic.get(key).push(ch.name);
+    }
+
+    const enriched = results.map((r) => {
+      const chNames = r.topicId ? chaptersByTopic.get(String(r.topicId._id)) || [] : [];
+      return {
+        ...r,
+        chaptersCount: chNames.length,
+        chapterNames: chNames,
+      };
+    });
+
     return res.status(200).json({
       success: true,
       data: {
@@ -91,7 +117,7 @@ async function listStudentTopicProgress(req, res, next) {
           name: student.userId?.name || '',
           email: student.userId?.email || '',
         },
-        progress: results,
+        progress: enriched,
       },
     });
   } catch (error) {

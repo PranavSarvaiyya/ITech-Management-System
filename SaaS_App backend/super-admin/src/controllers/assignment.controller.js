@@ -17,8 +17,11 @@ const assignmentPopulate = [
   },
   {
     path: 'studentId',
-    select: 'phone isActive userId',
-    populate: { path: 'userId', select: 'name email isActive' },
+    select: 'phone isActive userId courseIds',
+    populate: [
+      { path: 'userId', select: 'name email isActive' },
+      { path: 'courseIds', select: 'title' },
+    ],
   },
   {
     path: 'courseId',

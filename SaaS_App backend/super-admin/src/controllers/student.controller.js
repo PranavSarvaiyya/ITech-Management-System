@@ -5,6 +5,7 @@ const Course = require('../models/Course');
 const StaffProfile = require('../models/StaffProfile');
 const StudentProfile = require('../models/StudentProfile');
 const StaffStudentAssignment = require('../models/StaffStudentAssignment');
+const TopicStaffAssignment = require('../models/TopicStaffAssignment');
 const { logActivity } = require('../utils/activityLogger');
 
 function isValidObjectId(id) {
@@ -133,9 +134,92 @@ async function getAssignedStaffMap(studentIds, organizationId) {
 }
 
 /**
+ * Sync per-topic staff assignments for a student from an array of { courseId, topicId, staffIds }.
+ */
+async function syncStudentTopicAssignments(studentId, topicAssignments, organizationId, assignedBy) {
+  if (!Array.isArray(topicAssignments)) return;
+
+  const existing = await TopicStaffAssignment.find({
+    organizationId,
+    studentId,
+    isActive: true,
+  }).lean();
+
+  const desiredKeys = new Set();
+  for (const item of topicAssignments) {
+    for (const sId of [...new Set((item.staffIds || []).map(String))]) {
+      desiredKeys.add(`${item.courseId}:${item.topicId}:${sId}`);
+    }
+  }
+
+  const toDeactivate = existing
+    .filter((a) => !desiredKeys.has(`${a.courseId}:${a.topicId}:${a.staffId}`))
+    .map((a) => a._id);
+
+  if (toDeactivate.length > 0) {
+    await TopicStaffAssignment.updateMany(
+      { _id: { $in: toDeactivate } },
+      { $set: { isActive: false, unassignedAt: new Date() } }
+    );
+  }
+
+  const existingKeys = new Set(
+    existing.map((a) => `${a.courseId}:${a.topicId}:${a.staffId}`)
+  );
+
+  const toInsert = [];
+  for (const key of desiredKeys) {
+    if (!existingKeys.has(key)) {
+      const [courseId, topicId, staffId] = key.split(':');
+      toInsert.push({
+        organizationId,
+        studentId,
+        courseId,
+        topicId,
+        staffId,
+        assignedBy,
+        assignedAt: new Date(),
+        isActive: true,
+      });
+    }
+  }
+
+  if (toInsert.length > 0) {
+    await TopicStaffAssignment.insertMany(toInsert);
+  }
+}
+
+/**
+ * Build a map of studentId -> active topicAssignments [{ courseId, topicId, staffId }].
+ */
+async function getTopicAssignmentsMap(studentIds, organizationId) {
+  if (!studentIds || studentIds.length === 0) return new Map();
+
+  const rows = await TopicStaffAssignment.find({
+    organizationId,
+    studentId: { $in: studentIds },
+    isActive: true,
+  })
+    .select('studentId courseId topicId staffId')
+    .lean();
+
+  const map = new Map();
+  for (const r of rows) {
+    const key = String(r.studentId);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({
+      courseId: String(r.courseId),
+      topicId: String(r.topicId),
+      staffId: String(r.staffId),
+    });
+  }
+  return map;
+}
+
+/**
  * Format a StudentProfile document into a safe API response object.
  */
-function formatStudent(profile, userDoc, assignedStaff = []) {
+function formatStudent(profile, userDoc, assignedStaff = [], topicAssignments = []) {
   const user = userDoc || profile.userId || {};
   return {
     id: profile._id,
@@ -147,7 +231,10 @@ function formatStudent(profile, userDoc, assignedStaff = []) {
     phone: profile.phone,
     courses: profile.courseIds || [],
     assignedStaff,
+    topicAssignments,
     isActive: profile.isActive,
+    activatedAt: profile.activatedAt || profile.createdAt || null,
+    deactivatedAt: profile.deactivatedAt || null,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
   };
@@ -161,8 +248,11 @@ async function createStudent(req, res, next) {
   let createdUser = null;
 
   try {
-    const { name, email, password, phone, courseIds, staffIds } = req.body;
+    const { name, email, password, phone, courseIds, staffIds, topicAssignments } = req.body;
     const normalizedEmail = email.toLowerCase();
+
+    const topicStaffIds = (topicAssignments || []).flatMap((t) => t.staffIds || []);
+    const mergedStaffIds = [...new Set([...(staffIds || []), ...topicStaffIds])];
 
     const existingUser = await User.findOne({ email: normalizedEmail }).lean();
     if (existingUser) {
@@ -174,7 +264,7 @@ async function createStudent(req, res, next) {
 
     const [courseCheck, staffCheck] = await Promise.all([
       validateOrganizationCourses(courseIds, req.user.organizationId),
-      validateOrganizationStaff(staffIds, req.user.organizationId),
+      validateOrganizationStaff(mergedStaffIds, req.user.organizationId),
     ]);
 
     if (!courseCheck.valid) {
@@ -207,6 +297,7 @@ async function createStudent(req, res, next) {
       phone,
       courseIds: courseCheck.uniqueIds,
       isActive: true,
+      activatedAt: new Date(),
       createdBy: req.user.userId,
     });
 
@@ -219,12 +310,22 @@ async function createStudent(req, res, next) {
       );
     }
 
-    const [populated, staffMap] = await Promise.all([
+    if (topicAssignments && topicAssignments.length > 0) {
+      await syncStudentTopicAssignments(
+        profile._id,
+        topicAssignments,
+        req.user.organizationId,
+        req.user.userId
+      );
+    }
+
+    const [populated, staffMap, topicMap] = await Promise.all([
       StudentProfile.findById(profile._id)
         .populate('userId', 'name email role isActive')
         .populate('courseIds', 'title duration isActive')
         .lean(),
       getAssignedStaffMap([profile._id], req.user.organizationId),
+      getTopicAssignmentsMap([profile._id], req.user.organizationId),
     ]);
 
     await logActivity({
@@ -240,7 +341,12 @@ async function createStudent(req, res, next) {
       success: true,
       message: 'Student created successfully',
       data: {
-        student: formatStudent(populated, null, staffMap.get(String(profile._id)) || []),
+        student: formatStudent(
+          populated,
+          null,
+          staffMap.get(String(profile._id)) || [],
+          topicMap.get(String(profile._id)) || []
+        ),
       },
     });
   } catch (error) {
@@ -281,13 +387,24 @@ async function listStudents(req, res, next) {
       .sort({ createdAt: -1 })
       .lean();
 
-    const staffMap = await getAssignedStaffMap(
-      profiles.map((p) => p._id),
-      req.user.organizationId
-    );
+    const [staffMap, topicMap] = await Promise.all([
+      getAssignedStaffMap(
+        profiles.map((p) => p._id),
+        req.user.organizationId
+      ),
+      getTopicAssignmentsMap(
+        profiles.map((p) => p._id),
+        req.user.organizationId
+      ),
+    ]);
 
     let students = profiles.map((profile) =>
-      formatStudent(profile, null, staffMap.get(String(profile._id)) || [])
+      formatStudent(
+        profile,
+        null,
+        staffMap.get(String(profile._id)) || [],
+        topicMap.get(String(profile._id)) || []
+      )
     );
 
     if (req.query.search && req.query.search.trim()) {
@@ -339,11 +456,21 @@ async function getStudentById(req, res, next) {
       });
     }
 
-    const staffMap = await getAssignedStaffMap([profile._id], req.user.organizationId);
+    const [staffMap, topicMap] = await Promise.all([
+      getAssignedStaffMap([profile._id], req.user.organizationId),
+      getTopicAssignmentsMap([profile._id], req.user.organizationId),
+    ]);
 
     return res.status(200).json({
       success: true,
-      data: { student: formatStudent(profile, null, staffMap.get(String(profile._id)) || []) },
+      data: {
+        student: formatStudent(
+          profile,
+          null,
+          staffMap.get(String(profile._id)) || [],
+          topicMap.get(String(profile._id)) || []
+        ),
+      },
     });
   } catch (error) {
     return next(error);
@@ -376,7 +503,7 @@ async function updateStudent(req, res, next) {
       });
     }
 
-    const { name, phone, courseIds, staffIds } = req.body;
+    const { name, phone, courseIds, staffIds, topicAssignments } = req.body;
 
     if (courseIds !== undefined) {
       const courseCheck = await validateOrganizationCourses(courseIds, req.user.organizationId);
@@ -390,8 +517,10 @@ async function updateStudent(req, res, next) {
     }
 
     let validatedStaffIds = null;
-    if (staffIds !== undefined) {
-      const staffCheck = await validateOrganizationStaff(staffIds, req.user.organizationId);
+    if (staffIds !== undefined || topicAssignments !== undefined) {
+      const topicStaffIds = (topicAssignments || []).flatMap((t) => t.staffIds || []);
+      const merged = [...new Set([...(staffIds || []), ...topicStaffIds])];
+      const staffCheck = await validateOrganizationStaff(merged, req.user.organizationId);
       if (!staffCheck.valid) {
         return res.status(400).json({
           success: false,
@@ -420,12 +549,22 @@ async function updateStudent(req, res, next) {
       );
     }
 
-    const [updated, staffMap] = await Promise.all([
+    if (topicAssignments !== undefined) {
+      await syncStudentTopicAssignments(
+        profile._id,
+        topicAssignments,
+        req.user.organizationId,
+        req.user.userId
+      );
+    }
+
+    const [updated, staffMap, topicMap] = await Promise.all([
       StudentProfile.findById(profile._id)
         .populate('userId', 'name email role isActive')
         .populate('courseIds', 'title duration isActive')
         .lean(),
       getAssignedStaffMap([profile._id], req.user.organizationId),
+      getTopicAssignmentsMap([profile._id], req.user.organizationId),
     ]);
 
     await logActivity({
@@ -440,7 +579,14 @@ async function updateStudent(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Student updated successfully',
-      data: { student: formatStudent(updated, null, staffMap.get(String(profile._id)) || []) },
+      data: {
+        student: formatStudent(
+          updated,
+          null,
+          staffMap.get(String(profile._id)) || [],
+          topicMap.get(String(profile._id)) || []
+        ),
+      },
     });
   } catch (error) {
     return next(error);
@@ -462,10 +608,13 @@ async function updateStudentStatus(req, res, next) {
     }
 
     const { isActive } = req.body;
+    const statusUpdate = isActive
+      ? { isActive: true, activatedAt: new Date() }
+      : { isActive: false, deactivatedAt: new Date() };
 
     const profile = await StudentProfile.findOneAndUpdate(
       { _id: id, organizationId: req.user.organizationId },
-      { $set: { isActive } },
+      { $set: statusUpdate },
       { new: true }
     );
 

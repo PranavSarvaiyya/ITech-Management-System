@@ -238,7 +238,7 @@ export default function AssignmentsPage() {
                 <th className="px-5 py-3">Staff / Trainer</th>
                 <th className="px-4 py-3">Student</th>
                 <th className="px-4 py-3">Course</th>
-                <th className="px-4 py-3">Assigned Date</th>
+                <th className="px-4 py-3">Assigned At</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
@@ -277,12 +277,43 @@ export default function AssignmentsPage() {
                         <span className="inline-flex rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">
                           {item.courseId.title}
                         </span>
+                      ) : item.studentId?.courseIds?.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {item.studentId.courseIds.map((c) => (
+                            <span
+                              key={c._id || c}
+                              className="inline-flex rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700"
+                            >
+                              {c.title || 'Course'}
+                            </span>
+                          ))}
+                        </div>
                       ) : (
-                        <span className="text-xs text-slate-400">Direct</span>
+                        <span className="text-xs text-slate-400">No courses</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-slate-500">
-                      {new Date(item.createdAt).toLocaleDateString()}
+                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-500">
+                      <div>
+                        {new Date(item.createdAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                      {!item.isActive && item.unassignedAt && (
+                        <div className="text-[11px] text-slate-400">
+                          Unassigned:{' '}
+                          {new Date(item.unassignedAt).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3.5">
                       <span

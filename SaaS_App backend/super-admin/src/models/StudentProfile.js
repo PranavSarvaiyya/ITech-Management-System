@@ -29,6 +29,14 @@ const studentProfileSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    activatedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null,
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

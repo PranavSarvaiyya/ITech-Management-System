@@ -11,6 +11,7 @@ import {
   Activity,
   ShieldCheck,
   MapPin,
+  CreditCard,
   Menu,
   Search,
   Plus,
@@ -31,6 +32,7 @@ const navItems = [
   { to: '/activity-logs', label: 'Activity Logs', icon: Activity },
   { to: '/location', label: 'Location', icon: MapPin },
   { to: '/admins', label: 'Co-Admins', icon: ShieldCheck },
+  { to: '/payment', label: 'Payment', icon: CreditCard },
 ];
 
 function getInitials(name = '') {
@@ -61,10 +63,10 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900">
+    <div className="flex h-screen overflow-hidden bg-[#F8FAFC] text-slate-900">
       {/* Left Slim Dark Rail (Pepper-style) */}
       <aside
-        className={`flex shrink-0 flex-col bg-[#1E293B] text-slate-300 transition-all duration-200 ${
+        className={`flex h-screen shrink-0 flex-col overflow-y-auto bg-[#1E293B] text-slate-300 transition-all duration-200 ${
           expanded ? 'w-52' : 'w-16'
         }`}
       >
@@ -110,9 +112,9 @@ export default function DashboardLayout() {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* White Topbar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-5">
+        <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
           {/* Brand + Institute Name */}
           <div className="flex items-center gap-2.5">
             <div className="grid grid-cols-3 gap-0.5">
@@ -254,7 +256,7 @@ export default function DashboardLayout() {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 p-5 md:p-6">
+        <main className="flex-1 overflow-y-auto p-5 md:p-6">
           <Outlet />
         </main>
       </div>
