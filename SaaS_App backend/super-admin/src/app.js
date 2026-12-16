@@ -14,6 +14,12 @@ const syllabusRoutes = require('./routes/syllabus.routes');
 const topicAssignmentRoutes = require('./routes/topicAssignment.routes');
 const topicProgressRoutes = require('./routes/topicProgress.routes');
 const activityLogRoutes = require('./routes/activityLog.routes');
+const resourceRoutes = require('./routes/resource.routes');
+const chapterNoteRoutes = require('./routes/chapterNote.routes');
+const paymentRoutes = require('./routes/payment.routes');
+const referralRoutes = require('./routes/referral.routes');
+const websiteControlsRoutes = require('./routes/websiteControls.routes');
+const publicRoutes = require('./routes/public.routes');
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware');
 
 const app = express();
@@ -66,6 +72,12 @@ app.use('/api/syllabus', syllabusRoutes);
 app.use('/api/topic-assignments', topicAssignmentRoutes);
 app.use('/api/topic-progress', topicProgressRoutes);
 app.use('/api/activity-logs', activityLogRoutes);
+app.use('/api/resources', resourceRoutes);
+app.use('/api/chapter-notes', chapterNoteRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/referrals', referralRoutes);
+app.use('/api/website', websiteControlsRoutes);
+app.use('/api/public', publicRoutes);
 
 // Error handling
 app.use(notFoundHandler);

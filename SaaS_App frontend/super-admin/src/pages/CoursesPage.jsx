@@ -5,18 +5,31 @@ import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
 import CourseExtrasModal from '../components/CourseExtrasModal';
 
-const emptyForm = { title: '', description: '', duration: '' };
+const emptyForm = {
+  title: '',
+  category: 'General',
+  description: '',
+  duration: '',
+  price: '0',
+  currency: 'INR',
+  isPublished: true,
+};
+
+const ADD_NEW_CATEGORY_VALUE = '__add_new__';
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusTab, setStatusTab] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
   const [extrasCourse, setExtrasCourse] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [isAddingNewCategory, setIsAddingNewCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const { showToast } = useToast();
@@ -37,25 +50,40 @@ export default function CoursesPage() {
     fetchCourses();
   }, [fetchCourses]);
 
+  const existingCategories = useMemo(() => {
+    const set = new Set(
+      courses.map((c) => (c.category || 'General').trim()).filter(Boolean)
+    );
+    if (set.size === 0) set.add('General');
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [courses]);
+
   const filteredCourses = useMemo(() => {
     return courses.filter((c) => {
       if (statusTab === 'active' && !c.isActive) return false;
       if (statusTab === 'archived' && c.isActive) return false;
+      if (categoryFilter && (c.category || 'General') !== categoryFilter) return false;
       if (searchQuery.trim()) {
         const term = searchQuery.trim().toLowerCase();
         const match =
           c.title?.toLowerCase().includes(term) ||
+          c.category?.toLowerCase().includes(term) ||
           c.description?.toLowerCase().includes(term) ||
           c.duration?.toLowerCase().includes(term);
         if (!match) return false;
       }
       return true;
     });
-  }, [courses, statusTab, searchQuery]);
+  }, [courses, statusTab, categoryFilter, searchQuery]);
 
   function openCreateModal() {
     setEditingCourse(null);
-    setForm(emptyForm);
+    setForm({
+      ...emptyForm,
+      category: existingCategories[0] || 'General',
+    });
+    setIsAddingNewCategory(false);
+    setNewCategoryName('');
     setModalOpen(true);
   }
 
@@ -63,21 +91,32 @@ export default function CoursesPage() {
     setEditingCourse(course);
     setForm({
       title: course.title || '',
+      category: course.category || 'General',
       description: course.description || '',
       duration: course.duration || '',
+      price: String(course.price ?? 0),
+      currency: course.currency || 'INR',
+      isPublished: course.isPublished !== false,
     });
+    setIsAddingNewCategory(false);
+    setNewCategoryName('');
     setModalOpen(true);
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const resolvedCategory = isAddingNewCategory
+      ? newCategoryName.trim() || 'General'
+      : form.category || 'General';
+    const payload = { ...form, category: resolvedCategory };
+
     setSubmitting(true);
     try {
       if (editingCourse) {
-        await apiClient.patch(`/courses/${editingCourse._id}`, form);
+        await apiClient.patch(`/courses/${editingCourse._id}`, payload);
         showToast('Course updated');
       } else {
-        await apiClient.post('/courses', form);
+        await apiClient.post('/courses', payload);
         showToast('Course created');
       }
       setModalOpen(false);
@@ -151,7 +190,20 @@ export default function CoursesPage() {
             ))}
           </div>
 
-          <div className="pb-2.5">
+          <div className="flex flex-wrap items-center gap-2 pb-2.5">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-emerald-500 focus:bg-white"
+            >
+              <option value="">All Categories</option>
+              {existingCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -172,6 +224,7 @@ export default function CoursesPage() {
                 <th className="px-5 py-3">Course Title</th>
                 <th className="px-4 py-3">Description</th>
                 <th className="px-4 py-3">Duration</th>
+                <th className="px-4 py-3">Price</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Actions</th>
@@ -180,13 +233,13 @@ export default function CoursesPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-400">
+                  <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-400">
                     Loading courses...
                   </td>
                 </tr>
               ) : filteredCourses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center">
+                  <td colSpan={7} className="px-5 py-10 text-center">
                     <BookOpen className="mx-auto mb-2 h-7 w-7 text-slate-300" />
                     <p className="text-sm font-medium text-slate-600">No courses found</p>
                   </td>
@@ -194,11 +247,26 @@ export default function CoursesPage() {
               ) : (
                 filteredCourses.map((course) => (
                   <tr key={course._id} className="transition hover:bg-slate-50/80">
-                    <td className="px-5 py-3.5 font-medium text-slate-900">{course.title}</td>
+                    <td className="px-5 py-3.5">
+                      <p className="font-medium text-slate-900">{course.title}</p>
+                      <span className="mt-0.5 inline-flex rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {course.category || 'General'}
+                      </span>
+                    </td>
                     <td className="max-w-xs truncate px-4 py-3.5 text-slate-500">
                       {course.description || '—'}
                     </td>
                     <td className="px-4 py-3.5 text-slate-600">{course.duration || '—'}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-700">
+                      <span className="font-medium">
+                        {course.price > 0 ? `${course.currency || 'INR'} ${course.price}` : 'Free'}
+                      </span>
+                      {course.isPublished === false && (
+                        <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                          Draft
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3.5 text-slate-500">
                       {new Date(course.createdAt).toLocaleDateString()}
                     </td>
@@ -218,11 +286,11 @@ export default function CoursesPage() {
                         <button
                           type="button"
                           onClick={() => setExtrasCourse(course)}
-                          title="Manage Tools & Notes"
+                          title="Tools & Technology"
                           className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
                         >
                           <Wrench className="h-3.5 w-3.5" />
-                          Tools & Notes
+                          Tools & Technology
                         </button>
                         <button
                           type="button"
@@ -278,6 +346,41 @@ export default function CoursesPage() {
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+              Category *
+            </label>
+            <select
+              value={isAddingNewCategory ? ADD_NEW_CATEGORY_VALUE : form.category}
+              onChange={(e) => {
+                if (e.target.value === ADD_NEW_CATEGORY_VALUE) {
+                  setIsAddingNewCategory(true);
+                } else {
+                  setIsAddingNewCategory(false);
+                  setForm({ ...form, category: e.target.value });
+                }
+              }}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500"
+            >
+              {existingCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+              <option value={ADD_NEW_CATEGORY_VALUE}>+ Add New Category</option>
+            </select>
+            {isAddingNewCategory && (
+              <input
+                type="text"
+                required
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="Enter new category (e.g. Programming, Data Science, Digital Marketing)"
+                className="mt-2 w-full rounded-lg border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:bg-white"
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
               Duration
             </label>
             <input
@@ -288,6 +391,45 @@ export default function CoursesPage() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
             />
           </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Price (0 = Free)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={form.price}
+                onChange={(e) => setForm({ ...form, price: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+                Currency
+              </label>
+              <select
+                value={form.currency}
+                onChange={(e) => setForm({ ...form, currency: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              >
+                <option value="INR">INR</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={form.isPublished}
+              onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>Publish course on student catalogue</span>
+          </label>
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">

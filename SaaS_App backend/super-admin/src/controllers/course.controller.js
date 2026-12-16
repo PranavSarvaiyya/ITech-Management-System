@@ -15,13 +15,17 @@ function isValidObjectId(id) {
  */
 async function createCourse(req, res, next) {
   try {
-    const { title, description, duration } = req.body;
+    const { title, category, description, duration, price, currency, isPublished } = req.body;
 
     const course = await Course.create({
       organizationId: req.user.organizationId,
       title,
+      category: category || 'General',
       description,
       duration,
+      price: price ?? 0,
+      currency: currency || 'INR',
+      isPublished: isPublished ?? true,
       createdBy: req.user.userId,
     });
 

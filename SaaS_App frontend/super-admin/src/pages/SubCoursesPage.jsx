@@ -5,10 +5,14 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Download,
   Edit3,
+  Eye,
+  FileText,
   Layers,
   Plus,
   Power,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
@@ -31,6 +35,10 @@ export default function SubCoursesPage() {
   const [activeTopicForChapter, setActiveTopicForChapter] = useState(null);
   const [editingChapter, setEditingChapter] = useState(null);
   const [chapterForm, setChapterForm] = useState({ name: '', description: '' });
+  const [chapterNotes, setChapterNotes] = useState([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [noteForm, setNoteForm] = useState({ title: '', description: '', file: null });
+  const [addingNote, setAddingNote] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const { showToast } = useToast();
@@ -154,10 +162,43 @@ export default function SubCoursesPage() {
     }
   }
 
+  function validatePdfFile(file) {
+    if (!file) return true;
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
+      showToast('Only PDF files (.pdf) are allowed', 'error');
+      return false;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('PDF size must be 20 MB or smaller', 'error');
+      return false;
+    }
+    return true;
+  }
+
+  async function fetchChapterNotes(chapterId) {
+    if (!chapterId) {
+      setChapterNotes([]);
+      return;
+    }
+    setNotesLoading(true);
+    try {
+      const res = await apiClient.get('/chapter-notes', {
+        params: { courseId: selectedCourseId, chapterId },
+      });
+      setChapterNotes(res.data?.data?.notes || []);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to load chapter notes'), 'error');
+    } finally {
+      setNotesLoading(false);
+    }
+  }
+
   function openCreateChapter(topic) {
     setActiveTopicForChapter(topic);
     setEditingChapter(null);
     setChapterForm({ name: '', description: '' });
+    setNoteForm({ title: '', description: '', file: null });
+    setChapterNotes([]);
     setChapterModalOpen(true);
   }
 
@@ -165,22 +206,45 @@ export default function SubCoursesPage() {
     setActiveTopicForChapter(topic);
     setEditingChapter(chapter);
     setChapterForm({ name: chapter.name || '', description: chapter.description || '' });
+    setNoteForm({ title: '', description: '', file: null });
     setChapterModalOpen(true);
+    fetchChapterNotes(chapter._id);
   }
 
   async function handleChapterSubmit(e) {
     e.preventDefault();
     if (!activeTopicForChapter) return;
+    if (noteForm.file && !validatePdfFile(noteForm.file)) return;
+
     setSaving(true);
     try {
       if (editingChapter) {
         await apiClient.patch(`/syllabus/chapters/${editingChapter._id}`, chapterForm);
         showToast('Chapter updated');
       } else {
-        await apiClient.post('/syllabus/chapters', {
+        const res = await apiClient.post('/syllabus/chapters', {
           topicId: activeTopicForChapter._id,
           ...chapterForm,
         });
+        const createdChapter = res.data?.data?.chapter;
+
+        if (createdChapter && (noteForm.title.trim() || noteForm.file)) {
+          const fd = new FormData();
+          fd.append('courseId', selectedCourseId);
+          fd.append('topicId', activeTopicForChapter._id);
+          fd.append('chapterId', createdChapter._id);
+          fd.append(
+            'title',
+            noteForm.title.trim() ||
+              (noteForm.file ? noteForm.file.name.replace(/\.pdf$/i, '') : `${chapterForm.name} Notes`)
+          );
+          fd.append('description', noteForm.description.trim());
+          if (noteForm.file) fd.append('pdf', noteForm.file);
+
+          await apiClient.post('/chapter-notes', fd, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+        }
         showToast('Chapter added');
       }
       setChapterModalOpen(false);
@@ -189,6 +253,91 @@ export default function SubCoursesPage() {
       showToast(getApiErrorMessage(err, 'Failed to save chapter'), 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleAddChapterNote() {
+    if (!editingChapter || !activeTopicForChapter) return;
+    if (!noteForm.title.trim() && !noteForm.file) {
+      showToast('Please enter a note title or select a PDF file', 'error');
+      return;
+    }
+    if (noteForm.file && !validatePdfFile(noteForm.file)) return;
+
+    setAddingNote(true);
+    try {
+      const fd = new FormData();
+      fd.append('courseId', selectedCourseId);
+      fd.append('topicId', activeTopicForChapter._id);
+      fd.append('chapterId', editingChapter._id);
+      fd.append(
+        'title',
+        noteForm.title.trim() ||
+          (noteForm.file ? noteForm.file.name.replace(/\.pdf$/i, '') : 'Chapter Note')
+      );
+      fd.append('description', noteForm.description.trim());
+      if (noteForm.file) fd.append('pdf', noteForm.file);
+
+      await apiClient.post('/chapter-notes', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      showToast('Chapter note / PDF added');
+      setNoteForm({ title: '', description: '', file: null });
+      await fetchChapterNotes(editingChapter._id);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to add chapter note'), 'error');
+    } finally {
+      setAddingNote(false);
+    }
+  }
+
+  async function handleReplaceNotePdf(noteId, file) {
+    if (!file || !validatePdfFile(file)) return;
+    try {
+      const fd = new FormData();
+      fd.append('pdf', file);
+      await apiClient.patch(`/chapter-notes/${noteId}`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      showToast('PDF replaced');
+      if (editingChapter) await fetchChapterNotes(editingChapter._id);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to replace PDF'), 'error');
+    }
+  }
+
+  async function handleDeleteChapterNote(note) {
+    if (!window.confirm(`Remove note "${note.title}"?`)) return;
+    try {
+      await apiClient.delete(`/chapter-notes/${note._id}`);
+      showToast('Note removed');
+      if (editingChapter) await fetchChapterNotes(editingChapter._id);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to remove note'), 'error');
+    }
+  }
+
+  async function handleOpenNotePdf(note, download = false) {
+    try {
+      const res = await apiClient.get(`/chapter-notes/${note._id}/file`, {
+        params: download ? { download: 'true' } : {},
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = note.fileName || 'note.pdf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Failed to open PDF'), 'error');
     }
   }
 
@@ -531,9 +680,10 @@ export default function SubCoursesPage() {
         onClose={() => setChapterModalOpen(false)}
         title={
           editingChapter
-            ? 'Edit Chapter'
+            ? `Edit Chapter — ${editingChapter.name}`
             : `Add Chapter to "${activeTopicForChapter?.name || ''}"`
         }
+        maxWidth="max-w-xl"
       >
         <form onSubmit={handleChapterSubmit} className="space-y-4">
           <div>
@@ -561,6 +711,124 @@ export default function SubCoursesPage() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
             />
           </div>
+
+          {/* Chapter-wise Notes & PDF Upload inside Add/Edit Chapter */}
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
+              <FileText className="h-3.5 w-3.5 text-emerald-600" />
+              Chapter-wise Notes & PDF Upload (Max 20 MB)
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                value={noteForm.title}
+                onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
+                placeholder="Note title (optional)"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              />
+              <input
+                type="text"
+                value={noteForm.description}
+                onChange={(e) => setNoteForm({ ...noteForm, description: e.target.value })}
+                placeholder="Note description (optional)"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) => setNoteForm({ ...noteForm, file: e.target.files?.[0] || null })}
+                className="text-xs text-slate-600 file:mr-2 file:rounded-md file:border-0 file:bg-emerald-50 file:px-2.5 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+              />
+              {editingChapter && (
+                <button
+                  type="button"
+                  onClick={handleAddChapterNote}
+                  disabled={addingNote}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-60"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {addingNote ? 'Uploading...' : 'Upload PDF / Add Note'}
+                </button>
+              )}
+            </div>
+
+            {editingChapter && (
+              <div className="max-h-48 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                {notesLoading ? (
+                  <p className="p-3 text-center text-xs text-slate-400">Loading chapter notes...</p>
+                ) : chapterNotes.length === 0 ? (
+                  <p className="p-3 text-center text-xs text-slate-400">
+                    No notes/PDFs uploaded for this chapter yet.
+                  </p>
+                ) : (
+                  chapterNotes.map((note) => (
+                    <div
+                      key={note._id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-slate-800">
+                          {note.title}
+                        </p>
+                        {note.fileName && (
+                          <p className="truncate text-[11px] text-emerald-700">{note.fileName}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {note.gridFsFileId && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenNotePdf(note, false)}
+                              title="View PDF"
+                              className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <Eye className="h-3 w-3" />
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenNotePdf(note, true)}
+                              title="Download PDF"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                            >
+                              <Download className="h-3 w-3" />
+                              Download
+                            </button>
+                          </>
+                        )}
+                        <label
+                          title="Replace PDF"
+                          className="cursor-pointer rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          <input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            className="hidden"
+                            onChange={(e) => handleReplaceNotePdf(note._id, e.target.files?.[0])}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteChapterNote(note)}
+                          title="Remove Note"
+                          className="rounded border border-rose-200 p-1 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"

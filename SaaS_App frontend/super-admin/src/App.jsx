@@ -16,6 +16,11 @@ import AdminsPage from './pages/AdminsPage';
 import SubCoursesPage from './pages/SubCoursesPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import PaymentPage from './pages/PaymentPage';
+import TransactionHistoryPage from './pages/TransactionHistoryPage';
+import ReferralsPage from './pages/ReferralsPage';
+import BannersPage from './pages/BannersPage';
+import InternshipsPage from './pages/InternshipsPage';
+import SitePagesPage from './pages/SitePagesPage';
 
 export default function App() {
   return (
@@ -45,6 +50,11 @@ export default function App() {
               <Route path="location" element={<LocationSettingsPage />} />
               <Route path="admins" element={<AdminsPage />} />
               <Route path="payment" element={<PaymentPage />} />
+              <Route path="payment/transactions" element={<TransactionHistoryPage />} />
+              <Route path="referrals" element={<ReferralsPage />} />
+              <Route path="banners" element={<BannersPage />} />
+              <Route path="internships" element={<InternshipsPage />} />
+              <Route path="site-pages" element={<SitePagesPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

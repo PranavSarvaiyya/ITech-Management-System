@@ -156,18 +156,6 @@ export default function StudentsPage() {
     });
   }
 
-  function toggleStaffId(staffId) {
-    setForm((prev) => {
-      const exists = prev.staffIds.includes(staffId);
-      return {
-        ...prev,
-        staffIds: exists
-          ? prev.staffIds.filter((id) => id !== staffId)
-          : [...prev.staffIds, staffId],
-      };
-    });
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
     setSubmitting(true);
@@ -703,37 +691,6 @@ export default function StudentsPage() {
               })}
             </div>
           )}
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase text-slate-600">
-              Assign Staff / Trainers (Multiple Allowed)
-            </label>
-            {staffList.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 p-3 text-xs text-slate-400">
-                No active staff available yet. Add staff first.
-              </p>
-            ) : (
-              <div className="max-h-32 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
-                {staffList.map((staff) => (
-                  <label
-                    key={staff.id}
-                    className="flex cursor-pointer items-center gap-2.5 rounded px-2 py-1 text-sm hover:bg-slate-50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.staffIds.includes(staff.id)}
-                      onChange={() => toggleStaffId(staff.id)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span className="flex-1 text-slate-800">{staff.name}</span>
-                    {staff.specialization && (
-                      <span className="text-xs text-slate-400">{staff.specialization}</span>
-                    )}
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button

@@ -12,6 +12,10 @@ import {
   ShieldCheck,
   MapPin,
   CreditCard,
+  Share2,
+  Image,
+  Briefcase,
+  Globe,
   Menu,
   Search,
   Plus,
@@ -30,9 +34,21 @@ const navItems = [
   { to: '/assignments', label: 'Assignments', icon: GitBranch },
   { to: '/leaves', label: 'Leaves', icon: CalendarClock },
   { to: '/activity-logs', label: 'Activity Logs', icon: Activity },
+  { to: '/referrals', label: 'Referrals', icon: Share2 },
+  { to: '/banners', label: 'Banners & Offers', icon: Image },
+  { to: '/internships', label: 'Internships', icon: Briefcase },
+  { to: '/site-pages', label: 'Site Pages', icon: Globe },
   { to: '/location', label: 'Location', icon: MapPin },
   { to: '/admins', label: 'Co-Admins', icon: ShieldCheck },
-  { to: '/payment', label: 'Payment', icon: CreditCard },
+  {
+    to: '/payment',
+    label: 'Payment',
+    icon: CreditCard,
+    children: [
+      { to: '/payment', label: 'Payment', end: true },
+      { to: '/payment/transactions', label: 'Transaction History' },
+    ],
+  },
 ];
 
 function getInitials(name = '') {
@@ -44,6 +60,7 @@ function getInitials(name = '') {
 
 export default function DashboardLayout() {
   const [expanded, setExpanded] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -89,6 +106,60 @@ export default function DashboardLayout() {
         <nav className="flex flex-1 flex-col gap-1.5 px-2.5 py-4">
           {navItems.map((item) => {
             const Icon = item.icon;
+            if (item.children) {
+              return (
+                <div key={item.to} className="space-y-1">
+                  {expanded ? (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentOpen((prev) => !prev)}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                    >
+                      <Icon className="h-5 w-5 shrink-0" />
+                      <span className="flex-1 truncate text-left">{item.label}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${paymentOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  ) : (
+                    <NavLink
+                      to={item.to}
+                      title={item.label}
+                      className={({ isActive }) =>
+                        `flex items-center justify-center rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                          isActive
+                            ? 'bg-slate-700/80 text-white shadow-sm'
+                            : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                        }`
+                      }
+                    >
+                      <Icon className="h-5 w-5 shrink-0" />
+                    </NavLink>
+                  )}
+
+                  {expanded && paymentOpen && (
+                    <div className="ml-4 space-y-1 border-l border-slate-700 pl-3">
+                      {item.children.map((sub) => (
+                        <NavLink
+                          key={sub.to}
+                          to={sub.to}
+                          end={sub.end}
+                          className={({ isActive }) =>
+                            `block rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                              isActive
+                                ? 'bg-slate-700/80 text-white'
+                                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                            }`
+                          }
+                        >
+                          {sub.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
             return (
               <NavLink
                 key={item.to}

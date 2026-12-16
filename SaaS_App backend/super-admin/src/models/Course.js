@@ -13,6 +13,11 @@ const courseSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    category: {
+      type: String,
+      trim: true,
+      default: 'General',
+    },
     description: {
       type: String,
       trim: true,
@@ -22,6 +27,21 @@ const courseSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: '',
+    },
+    price: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    currency: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: 'INR',
+    },
+    isPublished: {
+      type: Boolean,
+      default: true,
     },
     isActive: {
       type: Boolean,
