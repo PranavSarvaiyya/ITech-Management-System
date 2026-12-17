@@ -23,6 +23,36 @@ const internshipSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    bannerGridFsId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+    bannerMimeType: {
+      type: String,
+      default: '',
+    },
+    attachmentUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    attachmentFileName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    attachmentMimeType: {
+      type: String,
+      default: '',
+    },
+    attachmentFileSize: {
+      type: Number,
+      default: 0,
+    },
+    attachmentGridFsId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
     buttonLabel: {
       type: String,
       trim: true,

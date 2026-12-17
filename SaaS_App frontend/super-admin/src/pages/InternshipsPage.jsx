@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Briefcase, Edit3, Plus, Power, Trash2 } from 'lucide-react';
+import { Briefcase, Edit3, FileText, Plus, Power, Trash2, Upload } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+
+function resolveMediaUrl(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  const apiBase = apiClient.defaults.baseURL || '';
+  const origin = apiBase.replace(/\/api\/?$/, '');
+  return `${origin}${url.startsWith('/') ? url : `/${url}`}`;
+}
 
 const emptyForm = {
   title: '',
@@ -24,6 +34,9 @@ export default function InternshipsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [bannerFile, setBannerFile] = useState(null);
+  const [bannerPreview, setBannerPreview] = useState('');
+  const [attachmentFile, setAttachmentFile] = useState(null);
   const [saving, setSaving] = useState(false);
 
   const { showToast } = useToast();
@@ -53,6 +66,9 @@ export default function InternshipsPage() {
   function openCreate() {
     setEditing(null);
     setForm(emptyForm);
+    setBannerFile(null);
+    setBannerPreview('');
+    setAttachmentFile(null);
     setModalOpen(true);
   }
 
@@ -67,7 +83,33 @@ export default function InternshipsPage() {
       notifyStaffIds: (item.notifyStaffIds || []).map((s) => s._id || s),
       isActive: item.isActive !== false,
     });
+    setBannerFile(null);
+    setBannerPreview(resolveMediaUrl(item.bannerUrl || ''));
+    setAttachmentFile(null);
     setModalOpen(true);
+  }
+
+  function handleBannerSelect(file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Banner must be an image (JPG, PNG, WEBP, GIF)', 'error');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('Banner image size must be 20 MB or smaller', 'error');
+      return;
+    }
+    setBannerFile(file);
+    setBannerPreview(URL.createObjectURL(file));
+  }
+
+  function handleAttachmentSelect(file) {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      showToast('Attachment file size must be 50 MB or smaller', 'error');
+      return;
+    }
+    setAttachmentFile(file);
   }
 
   function toggleStaff(sId) {
@@ -86,11 +128,26 @@ export default function InternshipsPage() {
     e.preventDefault();
     setSaving(true);
     try {
+      const fd = new FormData();
+      fd.append('title', form.title);
+      fd.append('description', form.description);
+      fd.append('bannerUrl', form.bannerUrl);
+      fd.append('buttonLabel', form.buttonLabel);
+      fd.append('deadline', form.deadline || '');
+      fd.append('notifyStaffIds', JSON.stringify(form.notifyStaffIds || []));
+      fd.append('isActive', String(form.isActive));
+      if (bannerFile) fd.append('bannerImage', bannerFile);
+      if (attachmentFile) fd.append('attachmentFile', attachmentFile);
+
       if (editing) {
-        await apiClient.patch(`/website/internships/${editing._id}`, form);
+        await apiClient.patch(`/website/internships/${editing._id}`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
         showToast('Internship updated');
       } else {
-        await apiClient.post('/website/internships', form);
+        await apiClient.post('/website/internships', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
         showToast('Internship created');
       }
       setModalOpen(false);
@@ -208,10 +265,34 @@ export default function InternshipsPage() {
                 internships.map((item) => (
                   <tr key={item._id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
-                      <p className="font-medium text-slate-900">{item.title}</p>
-                      {item.description && (
-                        <p className="max-w-xs truncate text-xs text-slate-500">{item.description}</p>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {item.bannerUrl && (
+                          <img
+                            src={resolveMediaUrl(item.bannerUrl)}
+                            alt={item.title}
+                            className="h-10 w-16 shrink-0 rounded-md border border-slate-200 object-cover"
+                          />
+                        )}
+                        <div>
+                          <p className="font-medium text-slate-900">{item.title}</p>
+                          {item.description && (
+                            <p className="max-w-xs truncate text-xs text-slate-500">
+                              {item.description}
+                            </p>
+                          )}
+                          {item.attachmentUrl && (
+                            <a
+                              href={resolveMediaUrl(`${item.attachmentUrl}?download=true`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline"
+                            >
+                              <FileText className="h-3 w-3" />
+                              {item.attachmentFileName || 'Download Attachment'}
+                            </a>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {item.deadline ? item.deadline.slice(0, 10) : 'Open'}
@@ -365,6 +446,72 @@ export default function InternshipsPage() {
                 onChange={(e) => setForm({ ...form, deadline: e.target.value })}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
               />
+            </div>
+          </div>
+
+          {/* Banner Image Upload (Max 20 MB) */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+              Internship Banner Image (Max 20 MB)
+            </label>
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Image
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    onChange={(e) => handleBannerSelect(e.target.files?.[0])}
+                  />
+                </label>
+                {bannerFile && (
+                  <span className="truncate text-xs text-slate-600">{bannerFile.name}</span>
+                )}
+              </div>
+              <input
+                type="text"
+                value={form.bannerUrl}
+                onChange={(e) => {
+                  setForm({ ...form, bannerUrl: e.target.value });
+                  if (!bannerFile) setBannerPreview(resolveMediaUrl(e.target.value));
+                }}
+                placeholder="Or paste banner image URL (https://...)"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-emerald-500"
+              />
+              {bannerPreview && (
+                <img
+                  src={bannerPreview}
+                  alt="Internship banner preview"
+                  className="h-24 w-full rounded-lg border border-slate-200 object-cover"
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Attachment File Upload (Max 50 MB) */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
+              Internship File / Brochure (Max 50 MB)
+            </label>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                <FileText className="h-3.5 w-3.5 text-emerald-600" />
+                Upload File
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => handleAttachmentSelect(e.target.files?.[0])}
+                />
+              </label>
+              <span className="truncate text-xs text-slate-600">
+                {attachmentFile
+                  ? attachmentFile.name
+                  : editing?.attachmentFileName
+                    ? `Current: ${editing.attachmentFileName}`
+                    : 'No file selected'}
+              </span>
             </div>
           </div>
 

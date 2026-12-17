@@ -17,6 +17,7 @@ const {
 const protect = require('../middleware/auth.middleware');
 const authorizeRoles = require('../middleware/role.middleware');
 const { uploadSingleImage } = require('../middleware/uploadImage.middleware');
+const { uploadInternshipMedia } = require('../middleware/uploadInternshipMedia.middleware');
 
 const router = express.Router();
 
@@ -31,8 +32,8 @@ router.delete('/banners/:id', deleteBanner);
 
 // Internships & Applications
 router.get('/internships', listInternships);
-router.post('/internships', createInternship);
-router.patch('/internships/:id', updateInternship);
+router.post('/internships', uploadInternshipMedia, createInternship);
+router.patch('/internships/:id', uploadInternshipMedia, updateInternship);
 router.delete('/internships/:id', deleteInternship);
 
 router.get('/applications', listApplications);

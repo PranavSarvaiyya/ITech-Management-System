@@ -195,6 +195,19 @@ async function listInternships(req, res, next) {
   }
 }
 
+function parseStaffIdsInput(val) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return val ? val.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    }
+  }
+  return [];
+}
+
 async function createInternship(req, res, next) {
   try {
     const {
@@ -218,10 +231,42 @@ async function createInternship(req, res, next) {
       bannerUrl: bannerUrl.trim(),
       buttonLabel: buttonLabel.trim() || 'Apply Now',
       deadline: deadline || null,
-      notifyStaffIds,
-      isActive: Boolean(isActive),
+      notifyStaffIds: parseStaffIdsInput(notifyStaffIds),
+      isActive: isActive === true || isActive === 'true',
       createdBy: req.user.userId,
     });
+
+    const bannerFile = req.files?.bannerImage?.[0];
+    if (bannerFile) {
+      const fileId = await uploadBufferToGridFS(
+        bannerFile.buffer,
+        bannerFile.originalname,
+        { organizationId: String(req.user.organizationId), internshipId: String(internship._id) },
+        bannerFile.mimetype
+      );
+      internship.bannerGridFsId = fileId;
+      internship.bannerMimeType = bannerFile.mimetype;
+      internship.bannerUrl = `/api/public/internships/${internship._id}/banner`;
+    }
+
+    const attachmentFile = req.files?.attachmentFile?.[0];
+    if (attachmentFile) {
+      const fileId = await uploadBufferToGridFS(
+        attachmentFile.buffer,
+        attachmentFile.originalname,
+        { organizationId: String(req.user.organizationId), internshipId: String(internship._id) },
+        attachmentFile.mimetype
+      );
+      internship.attachmentGridFsId = fileId;
+      internship.attachmentFileName = attachmentFile.originalname;
+      internship.attachmentMimeType = attachmentFile.mimetype;
+      internship.attachmentFileSize = attachmentFile.size;
+      internship.attachmentUrl = `/api/public/internships/${internship._id}/file`;
+    }
+
+    if (bannerFile || attachmentFile) {
+      await internship.save();
+    }
 
     await logActivity({
       req,
@@ -251,10 +296,48 @@ async function updateInternship(req, res, next) {
       return res.status(404).json({ success: false, message: 'Internship not found' });
     }
 
-    for (const key of ['title', 'description', 'bannerUrl', 'buttonLabel', 'notifyStaffIds', 'isActive']) {
+    for (const key of ['title', 'description', 'bannerUrl', 'buttonLabel']) {
       if (req.body[key] !== undefined) internship[key] = req.body[key];
     }
+    if (req.body.notifyStaffIds !== undefined) {
+      internship.notifyStaffIds = parseStaffIdsInput(req.body.notifyStaffIds);
+    }
+    if (req.body.isActive !== undefined) {
+      internship.isActive = req.body.isActive === true || req.body.isActive === 'true';
+    }
     if (req.body.deadline !== undefined) internship.deadline = req.body.deadline || null;
+
+    const bannerFile = req.files?.bannerImage?.[0];
+    if (bannerFile) {
+      const oldBannerId = internship.bannerGridFsId;
+      const newBannerId = await uploadBufferToGridFS(
+        bannerFile.buffer,
+        bannerFile.originalname,
+        { organizationId: String(req.user.organizationId), internshipId: String(internship._id) },
+        bannerFile.mimetype
+      );
+      internship.bannerGridFsId = newBannerId;
+      internship.bannerMimeType = bannerFile.mimetype;
+      internship.bannerUrl = `/api/public/internships/${internship._id}/banner`;
+      await deleteGridFSFile(oldBannerId);
+    }
+
+    const attachmentFile = req.files?.attachmentFile?.[0];
+    if (attachmentFile) {
+      const oldFileId = internship.attachmentGridFsId;
+      const newFileId = await uploadBufferToGridFS(
+        attachmentFile.buffer,
+        attachmentFile.originalname,
+        { organizationId: String(req.user.organizationId), internshipId: String(internship._id) },
+        attachmentFile.mimetype
+      );
+      internship.attachmentGridFsId = newFileId;
+      internship.attachmentFileName = attachmentFile.originalname;
+      internship.attachmentMimeType = attachmentFile.mimetype;
+      internship.attachmentFileSize = attachmentFile.size;
+      internship.attachmentUrl = `/api/public/internships/${internship._id}/file`;
+      await deleteGridFSFile(oldFileId);
+    }
 
     await internship.save();
 
@@ -463,11 +546,57 @@ async function getPublicInternships(req, res, next) {
     if (organizationId) filter.organizationId = organizationId;
 
     const internships = await Internship.find(filter)
-      .select('organizationId title description bannerUrl buttonLabel deadline createdAt')
+      .select('organizationId title description bannerUrl attachmentUrl attachmentFileName buttonLabel deadline createdAt')
       .sort({ createdAt: -1 })
       .lean();
 
     return res.status(200).json({ success: true, data: { internships } });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function streamInternshipBanner(req, res, next) {
+  try {
+    const internship = await Internship.findById(req.params.id).lean();
+    if (!internship || !internship.bannerGridFsId) {
+      return res.status(404).json({ success: false, message: 'Internship banner not found' });
+    }
+    res.setHeader('Content-Type', internship.bannerMimeType || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const stream = openGridFSDownloadStream(internship.bannerGridFsId);
+    stream.on('error', (err) => {
+      if (/FileNotFound/i.test(err.message)) {
+        return res.status(404).json({ success: false, message: 'Banner not found' });
+      }
+      return next(err);
+    });
+    stream.pipe(res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function streamInternshipFile(req, res, next) {
+  try {
+    const internship = await Internship.findById(req.params.id).lean();
+    if (!internship || !internship.attachmentGridFsId) {
+      return res.status(404).json({ success: false, message: 'Internship file not found' });
+    }
+    const safeName = (internship.attachmentFileName || 'internship-file').replace(/["\r\n]/g, '');
+    res.setHeader('Content-Type', internship.attachmentMimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `${req.query.download === 'true' ? 'attachment' : 'inline'}; filename="${safeName}"`
+    );
+    const stream = openGridFSDownloadStream(internship.attachmentGridFsId);
+    stream.on('error', (err) => {
+      if (/FileNotFound/i.test(err.message)) {
+        return res.status(404).json({ success: false, message: 'File not found' });
+      }
+      return next(err);
+    });
+    stream.pipe(res);
   } catch (error) {
     return next(error);
   }
@@ -545,6 +674,8 @@ module.exports = {
   getPublicBanners,
   streamBannerImage,
   getPublicInternships,
+  streamInternshipBanner,
+  streamInternshipFile,
   applyToInternship,
   getPublicSitePage,
 };
