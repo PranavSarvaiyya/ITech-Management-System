@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Edit3, Image, Plus, Power, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Edit3, Image, Plus, Power, Trash2, Upload } from 'lucide-react';
 import apiClient, { getApiErrorMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import Modal from '../components/Modal';
+
+function resolveBannerImageSrc(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url) || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  const apiBase = apiClient.defaults.baseURL || '';
+  const origin = apiBase.replace(/\/api\/?$/, '');
+  return `${origin}${url.startsWith('/') ? url : `/${url}`}`;
+}
 
 const emptyForm = {
   placement: 'hero',
@@ -23,6 +33,8 @@ export default function BannersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [imageFile, setImageFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
   const [saving, setSaving] = useState(false);
 
   const { showToast } = useToast();
@@ -46,6 +58,8 @@ export default function BannersPage() {
   function openCreate() {
     setEditing(null);
     setForm(emptyForm);
+    setImageFile(null);
+    setPreviewUrl('');
     setModalOpen(true);
   }
 
@@ -61,18 +75,51 @@ export default function BannersPage() {
       endDate: item.endDate ? item.endDate.slice(0, 10) : '',
       isActive: item.isActive !== false,
     });
+    setImageFile(null);
+    setPreviewUrl(resolveBannerImageSrc(item.imageUrl || ''));
     setModalOpen(true);
+  }
+
+  function handleImageSelect(file) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (JPG, PNG, WEBP, GIF)', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('Image size must be 10 MB or smaller', 'error');
+      return;
+    }
+    setImageFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setSaving(true);
     try {
+      const fd = new FormData();
+      fd.append('placement', form.placement);
+      fd.append('title', form.title);
+      fd.append('description', form.description);
+      fd.append('imageUrl', form.imageUrl);
+      fd.append('targetUrl', form.targetUrl);
+      fd.append('startDate', form.startDate || '');
+      fd.append('endDate', form.endDate || '');
+      fd.append('isActive', String(form.isActive));
+      if (imageFile) {
+        fd.append('image', imageFile);
+      }
+
       if (editing) {
-        await apiClient.patch(`/website/banners/${editing._id}`, form);
+        await apiClient.patch(`/website/banners/${editing._id}`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
         showToast('Banner updated');
       } else {
-        await apiClient.post('/website/banners', form);
+        await apiClient.post('/website/banners', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
         showToast('Banner created');
       }
       setModalOpen(false);
@@ -193,8 +240,19 @@ export default function BannersPage() {
               visible.map((b, idx) => (
                 <tr key={b._id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3">
-                    <p className="font-medium text-slate-900">{b.title}</p>
-                    {b.description && <p className="text-xs text-slate-500">{b.description}</p>}
+                    <div className="flex items-center gap-3">
+                      {b.imageUrl && (
+                        <img
+                          src={resolveBannerImageSrc(b.imageUrl)}
+                          alt={b.title}
+                          className="h-10 w-16 shrink-0 rounded-md border border-slate-200 object-cover"
+                        />
+                      )}
+                      <div>
+                        <p className="font-medium text-slate-900">{b.title}</p>
+                        {b.description && <p className="text-xs text-slate-500">{b.description}</p>}
+                      </div>
+                    </div>
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-700">
@@ -309,15 +367,44 @@ export default function BannersPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">
-              Image URL
+              Banner Image (Upload or URL)
             </label>
-            <input
-              type="url"
-              value={form.imageUrl}
-              onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-              placeholder="https://..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
-            />
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload Image (Max 10 MB)
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    onChange={(e) => handleImageSelect(e.target.files?.[0])}
+                  />
+                </label>
+                {imageFile && (
+                  <span className="truncate text-xs text-slate-600">{imageFile.name}</span>
+                )}
+              </div>
+
+              <input
+                type="text"
+                value={form.imageUrl}
+                onChange={(e) => {
+                  setForm({ ...form, imageUrl: e.target.value });
+                  if (!imageFile) setPreviewUrl(resolveBannerImageSrc(e.target.value));
+                }}
+                placeholder="Or paste image URL (https://...)"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              />
+
+              {previewUrl && (
+                <img
+                  src={previewUrl}
+                  alt="Banner preview"
+                  className="h-28 w-full rounded-lg border border-slate-200 object-cover"
+                />
+              )}
+            </div>
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase text-slate-600">

@@ -2,6 +2,11 @@ const WebsiteBanner = require('../models/WebsiteBanner');
 const Internship = require('../models/Internship');
 const InternshipApplication = require('../models/InternshipApplication');
 const SitePage = require('../models/SitePage');
+const {
+  uploadBufferToGridFS,
+  openGridFSDownloadStream,
+  deleteGridFSFile,
+} = require('../utils/gridfs');
 const { logActivity } = require('../utils/activityLogger');
 
 // ---------------- BANNERS & OFFERS ----------------
@@ -51,11 +56,24 @@ async function createBanner(req, res, next) {
       imageUrl: imageUrl.trim(),
       targetUrl: targetUrl.trim(),
       displayOrder: count,
-      isActive: Boolean(isActive),
+      isActive: isActive === true || isActive === 'true',
       startDate: startDate || null,
       endDate: endDate || null,
       createdBy: req.user.userId,
     });
+
+    if (req.file) {
+      const fileId = await uploadBufferToGridFS(
+        req.file.buffer,
+        req.file.originalname,
+        { organizationId: String(req.user.organizationId), bannerId: String(banner._id) },
+        req.file.mimetype
+      );
+      banner.imageGridFsId = fileId;
+      banner.imageMimeType = req.file.mimetype;
+      banner.imageUrl = `/api/public/banners/${banner._id}/image`;
+      await banner.save();
+    }
 
     await logActivity({
       req,
@@ -82,11 +100,28 @@ async function updateBanner(req, res, next) {
       return res.status(404).json({ success: false, message: 'Banner not found' });
     }
 
-    for (const key of ['placement', 'title', 'description', 'imageUrl', 'targetUrl', 'isActive']) {
+    for (const key of ['placement', 'title', 'description', 'imageUrl', 'targetUrl']) {
       if (req.body[key] !== undefined) banner[key] = req.body[key];
+    }
+    if (req.body.isActive !== undefined) {
+      banner.isActive = req.body.isActive === true || req.body.isActive === 'true';
     }
     if (req.body.startDate !== undefined) banner.startDate = req.body.startDate || null;
     if (req.body.endDate !== undefined) banner.endDate = req.body.endDate || null;
+
+    if (req.file) {
+      const oldId = banner.imageGridFsId;
+      const newId = await uploadBufferToGridFS(
+        req.file.buffer,
+        req.file.originalname,
+        { organizationId: String(req.user.organizationId), bannerId: String(banner._id) },
+        req.file.mimetype
+      );
+      banner.imageGridFsId = newId;
+      banner.imageMimeType = req.file.mimetype;
+      banner.imageUrl = `/api/public/banners/${banner._id}/image`;
+      await deleteGridFSFile(oldId);
+    }
 
     await banner.save();
 
@@ -398,6 +433,29 @@ async function getPublicBanners(req, res, next) {
   }
 }
 
+async function streamBannerImage(req, res, next) {
+  try {
+    const banner = await WebsiteBanner.findById(req.params.id).lean();
+    if (!banner || !banner.imageGridFsId) {
+      return res.status(404).json({ success: false, message: 'Banner image not found' });
+    }
+
+    res.setHeader('Content-Type', banner.imageMimeType || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    const stream = openGridFSDownloadStream(banner.imageGridFsId);
+    stream.on('error', (err) => {
+      if (/FileNotFound/i.test(err.message)) {
+        return res.status(404).json({ success: false, message: 'Banner image not found' });
+      }
+      return next(err);
+    });
+    stream.pipe(res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function getPublicInternships(req, res, next) {
   try {
     const { organizationId } = req.query;
@@ -485,6 +543,7 @@ module.exports = {
   listSitePages,
   upsertSitePage,
   getPublicBanners,
+  streamBannerImage,
   getPublicInternships,
   applyToInternship,
   getPublicSitePage,

@@ -29,6 +29,14 @@ const websiteBannerSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    imageGridFsId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
+    imageMimeType: {
+      type: String,
+      default: '',
+    },
     targetUrl: {
       type: String,
       trim: true,

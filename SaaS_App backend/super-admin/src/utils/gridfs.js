@@ -15,11 +15,11 @@ function getBucket() {
 /**
  * Upload a Buffer to MongoDB GridFS and return the created file ObjectId.
  */
-function uploadBufferToGridFS(buffer, filename, metadata = {}) {
+function uploadBufferToGridFS(buffer, filename, metadata = {}, contentType = 'application/pdf') {
   return new Promise((resolve, reject) => {
     const bucket = getBucket();
     const uploadStream = bucket.openUploadStream(filename, {
-      contentType: 'application/pdf',
+      contentType,
       metadata,
     });
 

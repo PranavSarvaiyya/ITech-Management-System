@@ -16,6 +16,7 @@ const {
 } = require('../controllers/websiteControls.controller');
 const protect = require('../middleware/auth.middleware');
 const authorizeRoles = require('../middleware/role.middleware');
+const { uploadSingleImage } = require('../middleware/uploadImage.middleware');
 
 const router = express.Router();
 
@@ -23,9 +24,9 @@ router.use(protect, authorizeRoles('super_admin'));
 
 // Banners & Offers
 router.get('/banners', listBanners);
-router.post('/banners', createBanner);
+router.post('/banners', uploadSingleImage('image'), createBanner);
 router.patch('/banners/reorder', reorderBanners);
-router.patch('/banners/:id', updateBanner);
+router.patch('/banners/:id', uploadSingleImage('image'), updateBanner);
 router.delete('/banners/:id', deleteBanner);
 
 // Internships & Applications
