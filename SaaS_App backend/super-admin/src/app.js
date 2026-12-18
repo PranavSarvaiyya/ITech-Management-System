@@ -20,6 +20,7 @@ const paymentRoutes = require('./routes/payment.routes');
 const referralRoutes = require('./routes/referral.routes');
 const websiteControlsRoutes = require('./routes/websiteControls.routes');
 const publicRoutes = require('./routes/public.routes');
+const feeRoutes = require('./routes/fee.routes');
 const { notFoundHandler, errorHandler } = require('./middleware/error.middleware');
 
 const app = express();
@@ -78,6 +79,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/referrals', referralRoutes);
 app.use('/api/website', websiteControlsRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/api/fees', feeRoutes);
 
 // Error handling
 app.use(notFoundHandler);

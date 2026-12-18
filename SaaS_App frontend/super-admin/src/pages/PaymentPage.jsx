@@ -55,13 +55,22 @@ export default function PaymentPage() {
           </p>
         </div>
 
-        <Link
-          to="/payment/transactions"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
-        >
-          View Transaction History
-          <ArrowRight className="h-4 w-4" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/payment/fees"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            Fees & Access Control
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+          <Link
+            to="/payment/transactions"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-600"
+          >
+            View Transaction History
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
       </div>
 
       {/* Summary Cards */}

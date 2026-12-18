@@ -76,6 +76,20 @@ const paymentTransactionSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    paymentMode: {
+      type: String,
+      enum: ['online', 'cash', 'upi', 'card', 'bank_transfer', 'free', 'other'],
+      default: 'online',
+    },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
+    },
     status: {
       type: String,
       enum: ['pending', 'success', 'failed', 'cancelled', 'refunded'],

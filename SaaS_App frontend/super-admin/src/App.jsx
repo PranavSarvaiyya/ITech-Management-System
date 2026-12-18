@@ -17,6 +17,7 @@ import SubCoursesPage from './pages/SubCoursesPage';
 import ActivityLogsPage from './pages/ActivityLogsPage';
 import PaymentPage from './pages/PaymentPage';
 import TransactionHistoryPage from './pages/TransactionHistoryPage';
+import FeeManagementPage from './pages/FeeManagementPage';
 import ReferralsPage from './pages/ReferralsPage';
 import BannersPage from './pages/BannersPage';
 import InternshipsPage from './pages/InternshipsPage';
@@ -51,6 +52,7 @@ export default function App() {
               <Route path="admins" element={<AdminsPage />} />
               <Route path="payment" element={<PaymentPage />} />
               <Route path="payment/transactions" element={<TransactionHistoryPage />} />
+              <Route path="payment/fees" element={<FeeManagementPage />} />
               <Route path="referrals" element={<ReferralsPage />} />
               <Route path="banners" element={<BannersPage />} />
               <Route path="internships" element={<InternshipsPage />} />

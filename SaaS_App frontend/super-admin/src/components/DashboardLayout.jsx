@@ -46,6 +46,7 @@ const navItems = [
     icon: CreditCard,
     children: [
       { to: '/payment', label: 'Payment', end: true },
+      { to: '/payment/fees', label: 'Fees & Access' },
       { to: '/payment/transactions', label: 'Transaction History' },
     ],
   },
