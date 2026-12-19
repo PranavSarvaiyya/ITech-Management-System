@@ -22,6 +22,7 @@ import {
   Bell,
   LogOut,
   ChevronDown,
+  Award,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -33,6 +34,7 @@ const navItems = [
   { to: '/students', label: 'Students', icon: GraduationCap },
   { to: '/assignments', label: 'Assignments', icon: GitBranch },
   { to: '/leaves', label: 'Leaves', icon: CalendarClock },
+  { to: '/certificates', label: 'Certificates', icon: Award },
   { to: '/activity-logs', label: 'Activity Logs', icon: Activity },
   { to: '/referrals', label: 'Referrals', icon: Share2 },
   { to: '/banners', label: 'Banners & Offers', icon: Image },

@@ -69,38 +69,26 @@ async function recalculateStudentFee(organizationId, studentId, courseId) {
   return feeDoc.toObject();
 }
 
-function resolveRequiredAmount(rule, finalPayable) {
-  if (!rule || !rule.isActive) return 0;
-  if (rule.thresholdType === 'amount') {
-    return Math.max(0, Number(rule.unlockThresholdAmount || 0));
-  }
-  const pct = Math.min(100, Math.max(0, Number(rule.unlockPercentage || 0)));
-  return Math.round((pct / 100) * finalPayable);
-}
-
 /**
- * Compute progressive topic-level and chapter-level unlock status for a student in a course.
+ * Compute automatic proportional topic-level unlock status for a student in a course.
+ * Unlock is strictly proportional to (amountPaid / finalPayable) across ordered active topics.
+ * Chapters inherit their parent topic's unlock status.
  */
 async function computeCourseAccess(organizationId, studentId, courseId) {
-  const [feeSummary, topics, chapters, allocations] = await Promise.all([
+  const [feeSummary, topics, chapters] = await Promise.all([
     recalculateStudentFee(organizationId, studentId, courseId),
     Topic.find({ organizationId, courseId, isActive: true }).sort({ displayOrder: 1 }).lean(),
     Chapter.find({ organizationId, courseId, isActive: true }).sort({ displayOrder: 1 }).lean(),
-    FeeAllocation.find({ organizationId, courseId, isActive: true }).lean(),
   ]);
 
-  const amountPaid = feeSummary.amountPaid || 0;
-  const finalPayable = feeSummary.finalPayable || 0;
+  const amountPaid = Number(feeSummary.amountPaid || 0);
+  const finalPayable = Number(feeSummary.finalPayable || 0);
+  const paidPercentage =
+    finalPayable > 0 ? Math.min(100, Math.round((amountPaid / finalPayable) * 100)) : 100;
 
-  const topicRuleMap = new Map();
-  const chapterRuleMap = new Map();
-  for (const alloc of allocations) {
-    if (alloc.chapterId) {
-      chapterRuleMap.set(String(alloc.chapterId), alloc);
-    } else {
-      topicRuleMap.set(String(alloc.topicId), alloc);
-    }
-  }
+  const totalTopics = topics.length;
+  const unlockedTopicCount =
+    finalPayable === 0 ? totalTopics : Math.floor((paidPercentage / 100) * totalTopics);
 
   const chaptersByTopic = new Map();
   for (const ch of chapters) {
@@ -112,28 +100,25 @@ async function computeCourseAccess(organizationId, studentId, courseId) {
   const unlockedTopicIds = new Set();
   const unlockedChapterIds = new Set();
 
-  const topicsAccess = topics.map((topic) => {
-    const tRule = topicRuleMap.get(String(topic._id));
-    const topicRequired = resolveRequiredAmount(tRule, finalPayable);
-    const topicUnlocked = finalPayable === 0 || amountPaid >= topicRequired;
+  const topicsAccess = topics.map((topic, idx) => {
+    const unlockPercentage =
+      totalTopics > 0 ? Math.round(((idx + 1) / totalTopics) * 100) : 0;
+    const requiredAmount = Math.round((unlockPercentage / 100) * finalPayable);
+    const topicUnlocked = finalPayable === 0 || idx < unlockedTopicCount;
     if (topicUnlocked) unlockedTopicIds.add(String(topic._id));
 
     const topicChapters = (chaptersByTopic.get(String(topic._id)) || []).map((ch) => {
-      const cRule = chapterRuleMap.get(String(ch._id));
-      const effectiveRule = cRule || tRule;
-      const chapterRequired = resolveRequiredAmount(effectiveRule, finalPayable);
-      const chapterUnlocked = finalPayable === 0 || amountPaid >= chapterRequired;
-      if (chapterUnlocked) unlockedChapterIds.add(String(ch._id));
+      if (topicUnlocked) unlockedChapterIds.add(String(ch._id));
 
       return {
         chapterId: ch._id,
         name: ch.name,
-        isUnlocked: chapterUnlocked,
-        requiredAmount: chapterRequired,
-        remainingToUnlock: Math.max(0, chapterRequired - amountPaid),
-        thresholdType: effectiveRule?.thresholdType || 'percentage',
-        unlockPercentage: effectiveRule?.unlockPercentage ?? 0,
-        hasOverride: Boolean(cRule),
+        isUnlocked: topicUnlocked,
+        requiredAmount,
+        remainingToUnlock: topicUnlocked ? 0 : Math.max(0, requiredAmount - amountPaid),
+        thresholdType: 'percentage',
+        unlockPercentage,
+        hasOverride: false,
       };
     });
 
@@ -141,16 +126,21 @@ async function computeCourseAccess(organizationId, studentId, courseId) {
       topicId: topic._id,
       name: topic.name,
       isUnlocked: topicUnlocked,
-      requiredAmount: topicRequired,
-      remainingToUnlock: Math.max(0, topicRequired - amountPaid),
-      thresholdType: tRule?.thresholdType || 'percentage',
-      unlockPercentage: tRule?.unlockPercentage ?? 0,
+      requiredAmount,
+      remainingToUnlock: topicUnlocked ? 0 : Math.max(0, requiredAmount - amountPaid),
+      thresholdType: 'percentage',
+      unlockPercentage,
       chapters: topicChapters,
     };
   });
 
   return {
-    feeSummary,
+    feeSummary: {
+      ...feeSummary,
+      paidPercentage,
+      unlockedTopicCount,
+      totalTopics,
+    },
     topicsAccess,
     unlockedTopicIds,
     unlockedChapterIds,

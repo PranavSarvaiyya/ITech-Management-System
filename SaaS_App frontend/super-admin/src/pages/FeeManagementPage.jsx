@@ -442,7 +442,6 @@ export default function FeeManagementPage() {
         <div className="flex flex-wrap items-center gap-2">
           {[
             { id: 'fees', label: 'Student Fees', icon: IndianRupee },
-            { id: 'thresholds', label: 'Unlock Thresholds', icon: Settings2 },
             {
               id: 'requests',
               label: `Revision Requests${pendingReqCount > 0 ? ` (${pendingReqCount})` : ''}`,
@@ -1166,10 +1165,10 @@ export default function FeeManagementPage() {
       <Modal
         open={accessModalOpen}
         onClose={() => setAccessModalOpen(false)}
-        title="Topic & Chapter Unlock Status"
+        title="Auto Proportional Topic Unlock Status"
       >
         {accessLoading ? (
-          <p className="py-6 text-center text-xs text-slate-500">Checking access rules...</p>
+          <p className="py-6 text-center text-xs text-slate-500">Calculating topic access...</p>
         ) : (
           accessData && (
             <div className="space-y-3 text-xs">
@@ -1180,14 +1179,9 @@ export default function FeeManagementPage() {
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-emerald-700">
-                    {accessData.feeSummary?.finalPayable > 0
-                      ? Math.round(
-                          ((accessData.feeSummary?.amountPaid || 0) /
-                            accessData.feeSummary.finalPayable) *
-                            100
-                        )
-                      : 100}
-                    % Paid
+                    {accessData.feeSummary?.paidPercentage ?? 0}% Paid (
+                    {accessData.feeSummary?.unlockedTopicCount ?? 0} /{' '}
+                    {accessData.feeSummary?.totalTopics ?? 0} Topics)
                   </p>
                   <p className="text-[11px] text-slate-500">
                     INR {Number(accessData.feeSummary?.amountPaid ?? 0).toLocaleString('en-IN')} /{' '}
@@ -1212,29 +1206,12 @@ export default function FeeManagementPage() {
                           <Lock className="h-3.5 w-3.5" />
                         )}
                         {topic.isUnlocked
-                          ? `Unlocked (${topic.unlockPercentage ?? 0}% req)`
-                          : `Locked (${topic.unlockPercentage ?? 0}% req · need INR ${Number(
+                          ? `Unlocked (${topic.unlockPercentage ?? 0}% tier)`
+                          : `Locked (${topic.unlockPercentage ?? 0}% tier · need INR ${Number(
                               topic.remainingToUnlock || 0
                             ).toLocaleString('en-IN')} more)`}
                       </span>
                     </div>
-                    {Array.isArray(topic.chapters) && topic.chapters.length > 0 && (
-                      <div className="mt-2 space-y-1 border-t border-slate-100 pt-1.5 pl-2">
-                        {topic.chapters.map((ch) => (
-                          <div
-                            key={ch.chapterId}
-                            className="flex items-center justify-between text-[11px]"
-                          >
-                            <span className="text-slate-600">{ch.name || 'Chapter'}</span>
-                            <span className={ch.isUnlocked ? 'text-emerald-600' : 'text-rose-600'}>
-                              {ch.isUnlocked
-                                ? 'Unlocked'
-                                : `Locked (${ch.unlockPercentage ?? 0}% req)`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>

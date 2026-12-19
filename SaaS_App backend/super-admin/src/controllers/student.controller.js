@@ -6,10 +6,64 @@ const StaffProfile = require('../models/StaffProfile');
 const StudentProfile = require('../models/StudentProfile');
 const StaffStudentAssignment = require('../models/StaffStudentAssignment');
 const TopicStaffAssignment = require('../models/TopicStaffAssignment');
+const StudentFee = require('../models/StudentFee');
+const { recalculateStudentFee } = require('../utils/unlockEngine');
 const { logActivity } = require('../utils/activityLogger');
 
 function isValidObjectId(id) {
   return mongoose.Types.ObjectId.isValid(id);
+}
+
+async function syncStudentCourseFees(organizationId, studentId, courseIds = [], courseFeesInput = [], adminUserId) {
+  const feeMap = new Map();
+  for (const item of Array.isArray(courseFeesInput) ? courseFeesInput : []) {
+    if (item && item.courseId) {
+      feeMap.set(String(item.courseId), item);
+    }
+  }
+
+  for (const cId of courseIds) {
+    const synced = await recalculateStudentFee(organizationId, studentId, cId);
+    const override = feeMap.get(String(cId));
+    if (!synced || !override) continue;
+
+    const feeDoc = await StudentFee.findById(synced._id);
+    if (!feeDoc) continue;
+
+    const oldOriginalFee = Number(feeDoc.originalFee || 0);
+    const oldDiscount = Number(feeDoc.discountAmount || 0);
+    const oldFinalPayable = Number(feeDoc.finalPayable || 0);
+
+    const newOriginalFee =
+      override.originalFee !== undefined && override.originalFee !== null && override.originalFee !== ''
+        ? Math.max(0, Number(override.originalFee))
+        : oldOriginalFee;
+    const newDiscount =
+      override.discountAmount !== undefined && override.discountAmount !== null && override.discountAmount !== ''
+        ? Math.max(0, Number(override.discountAmount))
+        : oldDiscount;
+    const newFinalPayable = Math.max(0, newOriginalFee - newDiscount);
+
+    if (newOriginalFee !== oldOriginalFee || newDiscount !== oldDiscount) {
+      feeDoc.revisionHistory.push({
+        oldOriginalFee,
+        newOriginalFee,
+        oldDiscount,
+        newDiscount,
+        oldFinalPayable,
+        newFinalPayable,
+        reason: (override.reason && String(override.reason).trim()) || 'Updated from student enrollment form',
+        updatedBy: adminUserId || null,
+        effectiveDate: new Date(),
+        changedAt: new Date(),
+      });
+      feeDoc.originalFee = newOriginalFee;
+      feeDoc.discountAmount = newDiscount;
+      feeDoc.finalPayable = newFinalPayable;
+      await feeDoc.save();
+      await recalculateStudentFee(organizationId, studentId, cId);
+    }
+  }
 }
 
 /**
@@ -319,6 +373,14 @@ async function createStudent(req, res, next) {
       );
     }
 
+    await syncStudentCourseFees(
+      req.user.organizationId,
+      profile._id,
+      courseCheck.uniqueIds,
+      req.body.courseFees,
+      req.user.userId
+    );
+
     const [populated, staffMap, topicMap] = await Promise.all([
       StudentProfile.findById(profile._id)
         .populate('userId', 'name email role isActive')
@@ -554,6 +616,16 @@ async function updateStudent(req, res, next) {
         profile._id,
         topicAssignments,
         req.user.organizationId,
+        req.user.userId
+      );
+    }
+
+    if (Array.isArray(req.body.courseFees) || Array.isArray(courseIds)) {
+      await syncStudentCourseFees(
+        req.user.organizationId,
+        profile._id,
+        profile.courseIds || [],
+        req.body.courseFees,
         req.user.userId
       );
     }

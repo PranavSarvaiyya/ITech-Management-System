@@ -25,6 +25,7 @@ export default function StudentsPage() {
   const [allTopics, setAllTopics] = useState([]);
   const [topicStaffMap, setTopicStaffMap] = useState({});
   const [bulkStaffByCourse, setBulkStaffByCourse] = useState({});
+  const [courseFeeMap, setCourseFeeMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [statusTab, setStatusTab] = useState('all');
   const [courseFilter, setCourseFilter] = useState('');
@@ -92,10 +93,11 @@ export default function StudentsPage() {
     setForm(emptyForm);
     setTopicStaffMap({});
     setBulkStaffByCourse({});
+    setCourseFeeMap({});
     setModalOpen(true);
   }
 
-  function openEditModal(student) {
+  async function openEditModal(student) {
     setEditingStudent(student);
     setForm({
       name: student.name || '',
@@ -114,7 +116,40 @@ export default function StudentsPage() {
     }
     setTopicStaffMap(nextTopicMap);
     setBulkStaffByCourse({});
+
+    const nextFeeMap = {};
+    for (const c of student.courses || []) {
+      const cId = c._id || c;
+      const courseObj = courses.find((item) => item._id === cId);
+      nextFeeMap[cId] = {
+        originalFee: String(courseObj?.price ?? 0),
+        discountAmount: '0',
+      };
+    }
+    setCourseFeeMap(nextFeeMap);
     setModalOpen(true);
+
+    try {
+      const feeRes = await apiClient.get('/fees/students', { params: { studentId: student.id } });
+      const list = feeRes.data?.data || [];
+      if (list.length > 0) {
+        setCourseFeeMap((prev) => {
+          const updated = { ...prev };
+          for (const f of list) {
+            const cId = f.courseId?._id || f.courseId;
+            if (cId) {
+              updated[cId] = {
+                originalFee: String(f.originalFee ?? 0),
+                discountAmount: String(f.discountAmount ?? 0),
+              };
+            }
+          }
+          return updated;
+        });
+      }
+    } catch {
+      // keep default course price if fee record not loaded
+    }
   }
 
   function toggleTopicStaff(topicId, staffId) {
@@ -145,15 +180,26 @@ export default function StudentsPage() {
   }
 
   function toggleCourseId(courseId) {
-    setForm((prev) => {
-      const exists = prev.courseIds.includes(courseId);
-      return {
-        ...prev,
-        courseIds: exists
-          ? prev.courseIds.filter((id) => id !== courseId)
-          : [...prev.courseIds, courseId],
-      };
-    });
+    const exists = form.courseIds.includes(courseId);
+    if (!exists) {
+      const courseObj = courses.find((c) => c._id === courseId);
+      setCourseFeeMap((prev) => {
+        if (prev[courseId]) return prev;
+        return {
+          ...prev,
+          [courseId]: {
+            originalFee: String(courseObj?.price ?? 0),
+            discountAmount: '0',
+          },
+        };
+      });
+    }
+    setForm((prev) => ({
+      ...prev,
+      courseIds: exists
+        ? prev.courseIds.filter((id) => id !== courseId)
+        : [...prev.courseIds, courseId],
+    }));
   }
 
   async function handleSubmit(e) {
@@ -175,6 +221,16 @@ export default function StudentsPage() {
         }
       }
 
+      const courseFees = form.courseIds.map((cId) => {
+        const entry = courseFeeMap[cId];
+        const courseObj = courses.find((c) => c._id === cId);
+        return {
+          courseId: cId,
+          originalFee: entry ? Number(entry.originalFee || 0) : Number(courseObj?.price || 0),
+          discountAmount: entry ? Number(entry.discountAmount || 0) : 0,
+        };
+      });
+
       if (editingStudent) {
         await apiClient.patch(`/students/${editingStudent.id}`, {
           name: form.name,
@@ -182,12 +238,14 @@ export default function StudentsPage() {
           courseIds: form.courseIds,
           staffIds: form.staffIds,
           topicAssignments,
+          courseFees,
         });
         showToast('Student updated');
       } else {
         await apiClient.post('/students', {
           ...form,
           topicAssignments,
+          courseFees,
         });
         showToast('Student created');
       }
@@ -616,6 +674,78 @@ export default function StudentsPage() {
               </div>
             )}
           </div>
+
+          {/* Per-Student Editable Course Fee & Discount (Edit Student only) */}
+          {editingStudent && form.courseIds.length > 0 && (
+            <div className="space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3">
+              <div className="text-xs font-semibold uppercase text-emerald-800">
+                Student Course Fee & Discount (Auto-Unlocks Topics Proportionally)
+              </div>
+              {form.courseIds.map((cId) => {
+                const courseObj = courses.find((c) => c._id === cId);
+                if (!courseObj) return null;
+                const feeEntry = courseFeeMap[cId] || {
+                  originalFee: String(courseObj.price ?? 0),
+                  discountAmount: '0',
+                };
+                const netPayable = Math.max(
+                  0,
+                  Number(feeEntry.originalFee || 0) - Number(feeEntry.discountAmount || 0)
+                );
+
+                return (
+                  <div
+                    key={cId}
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:grid-cols-4 sm:items-end"
+                  >
+                    <div>
+                      <p className="text-xs font-semibold text-slate-800">{courseObj.title}</p>
+                      <p className="text-[11px] text-emerald-700 font-semibold">
+                        Net: INR {netPayable.toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Course Fee
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={feeEntry.originalFee}
+                        onChange={(e) =>
+                          setCourseFeeMap((prev) => ({
+                            ...prev,
+                            [cId]: { ...feeEntry, originalFee: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-200 px-2 py-1 text-xs outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                        Discount / Scholarship
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={feeEntry.discountAmount}
+                        onChange={(e) =>
+                          setCourseFeeMap((prev) => ({
+                            ...prev,
+                            [cId]: { ...feeEntry, discountAmount: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded border border-slate-200 px-2 py-1 text-xs outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div className="text-right text-[11px] text-slate-500">
+                      100% = INR {netPayable.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Topic-wise Staff Assignment for Selected Courses */}
           {form.courseIds.length > 0 && staffList.length > 0 && (

@@ -105,6 +105,7 @@ export default function CoursesPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitting) return;
     const resolvedCategory = isAddingNewCategory
       ? newCategoryName.trim() || 'General'
       : form.category || 'General';

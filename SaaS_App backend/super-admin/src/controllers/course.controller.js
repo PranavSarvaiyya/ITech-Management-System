@@ -16,10 +16,24 @@ function isValidObjectId(id) {
 async function createCourse(req, res, next) {
   try {
     const { title, category, description, duration, price, currency, isPublished } = req.body;
+    const normalizedTitle = String(title || '').trim();
+
+    const escaped = normalizedTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existing = await Course.findOne({
+      organizationId: req.user.organizationId,
+      title: { $regex: `^${escaped}$`, $options: 'i' },
+    }).lean();
+
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        message: 'A course with this title already exists',
+      });
+    }
 
     const course = await Course.create({
       organizationId: req.user.organizationId,
-      title,
+      title: normalizedTitle,
       category: category || 'General',
       description,
       duration,
