@@ -675,8 +675,8 @@ export default function StudentsPage() {
             )}
           </div>
 
-          {/* Per-Student Editable Course Fee & Discount (Edit Student only) */}
-          {editingStudent && form.courseIds.length > 0 && (
+          {/* Per-Student Editable Course Fee & Discount (Add & Edit Student) */}
+          {form.courseIds.length > 0 && (
             <div className="space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50/40 p-3">
               <div className="text-xs font-semibold uppercase text-emerald-800">
                 Student Course Fee & Discount (Auto-Unlocks Topics Proportionally)
